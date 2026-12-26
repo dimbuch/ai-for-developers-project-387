@@ -1,0 +1,69 @@
+{
+  "packages": {
+    "backend": {
+      "release-type": "node",
+      "changelog-path": "backend/CHANGELOG.md"
+    },
+    "frontend": {
+      "release-type": "node",
+      "changelog-path": "frontend/CHANGELOG.md"
+    }
+  },
+  "changelogSections": [
+    {
+      "section": "⚠",
+      "group": "⚠ BREAKING CHANGES"
+    },
+    {
+      "section": "feat",
+      "group": "Features"
+    },
+    {
+      "section": "fix",
+      "group": "Bug Fixes"
+    },
+    {
+      "section": "perf",
+      "group": "Performance Improvements"
+    },
+    {
+      "section": "revert",
+      "group": "Reverts"
+    },
+    {
+      "section": "docs",
+      "group": "Documentation"
+    },
+    {
+      "section": "style",
+      "group": "Styles"
+    },
+    {
+      "section": "refactor",
+      "group": "Code Refactoring"
+    },
+    {
+      "section": "test",
+      "group": "Tests"
+    },
+    {
+      "section": "build",
+      "group": "Build System"
+    },
+    {
+      "section": "ci",
+      "group": "Continuous Integration"
+    },
+    {
+      "section": "chore",
+      "group": "Miscellaneous Chores"
+    }
+  ],
+  "extra-label-up": ["semver-major", "semver-minor", "semver-patch"],
+  "versioning": "default",
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": true,
+  "draft": false,
+  "prerelease": false,
+  "changelog-type": "default"
+}

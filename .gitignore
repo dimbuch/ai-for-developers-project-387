@@ -1,0 +1,54 @@
+# Dependencies
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+backend/spec/node_modules/
+
+# Build outputs
+dist/
+backend/dist/
+frontend/dist/
+backend/spec/tsp-output/
+
+# TypeScript build artifacts (tsc -b, composite projects)
+*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# Playwright (e2e)
+e2e/test-results/
+e2e/playwright-report/
+e2e/blob-report/
+e2e/.last-run.json
+
+# mise
+.mise/

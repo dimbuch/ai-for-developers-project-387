@@ -1,0 +1,74 @@
+[tools]
+node = "26"
+
+[tasks.setup]
+description = "Установка зависимостей"
+run = """
+cd backend && npm install
+cd ../backend/spec && npm install
+cd ../frontend && npm install
+cd ../e2e && npm install
+"""
+
+[tasks.dev-backend]
+description = "Запуск бекенда"
+run = "cd backend && npm run dev"
+
+[tasks.dev-frontend]
+description = "Запуск фронтенда"
+run = "cd frontend && npm run dev"
+
+[tasks.test]
+description = "Запуск тестов"
+run = """
+cd backend && npm test
+cd ../frontend && npm test
+"""
+
+[tasks.lint]
+description = "Запуск линтеров"
+run = """
+cd backend && npm run lint
+cd ../frontend && npm run lint
+"""
+
+[tasks.typecheck]
+description = "Проверка типов TypeScript"
+run = """
+cd backend && npx tsc --noEmit --strict
+cd ../frontend && npx tsc --noEmit --strict
+"""
+
+[tasks.check]
+description = "Запуск всех проверок"
+run = """
+cd backend && npm run lint && npx tsc --noEmit --strict && npm test
+cd ../frontend && npm run lint && npx tsc --noEmit --strict && npm test
+cd .. && mise run check-sdk-gen
+"""
+
+[tasks.build]
+description = "Сборка проекта"
+run = """
+cd backend && npm run build
+cd ../frontend && npm run build
+"""
+
+[tasks.generate]
+description = "Генерация OpenAPI и TypeScript SDK из TypeSpec-контракта"
+run = """
+cd backend/spec && npm run generate
+cd ../../frontend && npx openapi-ts --input ../backend/spec/tsp-output/@typespec/openapi3/openapi.yaml --output src/api
+"""
+
+[tasks.check-sdk-gen]
+description = "Проверка актуальности сгенерированного SDK (дрейф между контрактом и кодом)"
+run = """
+cd frontend && node scripts/check-sdk-gen.mjs
+"""
+
+[tasks.e2e]
+description = "E2E-тесты (Playwright): сквозной сценарий бронирования на реальных серверах"
+run = """
+cd e2e && npm test
+"""

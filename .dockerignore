@@ -1,0 +1,15 @@
+node_modules
+.git
+.gitignore
+*.log
+.DS_Store
+.vscode
+.idea
+*.md
+backend/dist
+backend/node_modules
+frontend/dist
+frontend/node_modules
+mise.toml
+mise
+mise.lock

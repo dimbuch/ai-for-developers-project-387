@@ -1,0 +1,4 @@
+# Сгенерированный SDK из @hey-api/openapi-ts.
+# В репозитории хранится в LF, иначе проверка дрейфа (check-sdk-gen.mjs)
+# на Windows считает файлы изменившимися из-за CRLF в рабочей копии.
+frontend/src/api/** text eol=lf

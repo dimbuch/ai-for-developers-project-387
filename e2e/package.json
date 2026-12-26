@@ -1,0 +1,14 @@
+{
+  "name": "calendar-e2e",
+  "private": true,
+  "type": "module",
+  "description": "E2E-тесты (Playwright): сквозной сценарий бронирования без моков API",
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "install-browser": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}

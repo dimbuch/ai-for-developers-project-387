@@ -1,0 +1,29 @@
+name: Check
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup mise
+        uses: jdx/mise-action@v5
+
+      - name: Install dependencies
+        run: |
+          cd backend && npm install
+          cd ../backend/spec && npm install
+          cd ../../frontend && npm install
+
+      - name: Compile TypeSpec contract
+        run: cd backend/spec && npm run generate
+
+      - name: Run checks
+        run: mise run check

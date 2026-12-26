@@ -1,0 +1,303 @@
+.admin {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 2rem;
+}
+
+.admin-title {
+  font-size: 2rem;
+  margin-bottom: 0.5rem;
+  color: #333;
+}
+
+.admin-subtitle {
+  color: #666;
+  margin-bottom: 1.5rem;
+}
+
+.admin-status {
+  color: #666;
+}
+
+.admin-error {
+  background-color: #fee;
+  border: 1px solid #fcc;
+  color: #c33;
+  padding: 1rem;
+  border-radius: 4px;
+  margin-bottom: 1rem;
+}
+
+.admin-empty {
+  text-align: center;
+  padding: 2rem 1rem;
+  color: #666;
+}
+
+/* Кнопка создания */
+.admin-create-button {
+  padding: 0.75rem 1.5rem;
+  border: none;
+  border-radius: 6px;
+  background-color: #4a90e2;
+  color: white;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s;
+  margin-bottom: 1.5rem;
+}
+
+.admin-create-button:hover {
+  background-color: #3a7bc8;
+}
+
+/* Форма создания/редактирования */
+.admin-form {
+  background: white;
+  border-radius: 8px;
+  padding: 1.5rem;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  margin-bottom: 1.5rem;
+}
+
+.admin-form-title {
+  font-size: 1.25rem;
+  margin-bottom: 1rem;
+  color: #333;
+}
+
+.admin-form-error {
+  background-color: #fee;
+  border: 1px solid #fcc;
+  color: #c33;
+  padding: 0.75rem;
+  border-radius: 4px;
+  margin-bottom: 1rem;
+}
+
+.admin-form-field {
+  margin-bottom: 1rem;
+}
+
+.admin-form-field label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+  color: #333;
+}
+
+.admin-form-field input,
+.admin-form-field textarea,
+.admin-form-field select {
+  width: 100%;
+  padding: 0.5rem;
+  border: 2px solid #e0e0e0;
+  border-radius: 6px;
+  font-size: 1rem;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.admin-form-field input:focus,
+.admin-form-field textarea:focus,
+.admin-form-field select:focus {
+  outline: none;
+  border-color: #4a90e2;
+}
+
+.admin-form-actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.admin-form-submit {
+  padding: 0.5rem 1.25rem;
+  border: none;
+  border-radius: 6px;
+  background-color: #4a90e2;
+  color: white;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.admin-form-submit:hover {
+  background-color: #3a7bc8;
+}
+
+.admin-form-cancel {
+  padding: 0.5rem 1.25rem;
+  border: 2px solid #e0e0e0;
+  border-radius: 6px;
+  background: white;
+  color: #333;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.admin-form-cancel:hover {
+  border-color: #ccc;
+  background-color: #f5f5f5;
+}
+
+/* Список Типов встречи */
+.admin-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.admin-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  background: white;
+  border: 2px solid #e0e0e0;
+  border-radius: 6px;
+  padding: 1rem;
+  transition: border-color 0.2s;
+}
+
+.admin-item:hover {
+  border-color: #4a90e2;
+}
+
+.admin-item-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.admin-item-name {
+  font-weight: 600;
+  font-size: 1.1rem;
+  color: #333;
+}
+
+.admin-item-description {
+  font-size: 0.9rem;
+  color: #666;
+}
+
+.admin-item-duration {
+  font-size: 0.85rem;
+  color: #4a90e2;
+  font-weight: 500;
+}
+
+.admin-item-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.admin-item-edit,
+.admin-item-delete {
+  padding: 0.4rem 0.9rem;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.admin-item-edit {
+  border: 2px solid #4a90e2;
+  background: white;
+  color: #4a90e2;
+}
+
+.admin-item-edit:hover {
+  background-color: #f0f7ff;
+}
+
+.admin-item-delete {
+  border: 2px solid #e0e0e0;
+  background: white;
+  color: #c33;
+}
+
+.admin-item-delete:hover {
+  border-color: #c33;
+  background-color: #fee;
+}
+
+/* Предстоящие Бронирования */
+.admin-bookings {
+  margin-top: 2rem;
+}
+
+.admin-bookings-title {
+  font-size: 1.25rem;
+  margin: 0 0 1rem;
+  color: #333;
+}
+
+.admin-bookings-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.admin-booking-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  background: white;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+}
+
+.admin-booking-content {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.admin-booking-type {
+  font-weight: 600;
+  color: #333;
+}
+
+.admin-booking-guest {
+  color: #4b5563;
+}
+
+.admin-booking-time {
+  color: #6b7280;
+  font-size: 0.9rem;
+}
+
+.admin-booking-cancel {
+  padding: 0.4rem 0.9rem;
+  border: 2px solid #e0e0e0;
+  border-radius: 6px;
+  background: white;
+  color: #c33;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.admin-booking-cancel:hover:not(:disabled) {
+  border-color: #c33;
+  background-color: #fdf2f2;
+}
+
+.admin-booking-cancel:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
