@@ -21,7 +21,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
   actions: read
 
 # Одна задача на PR: новая синхронизация отменяет устаревший запуск.
@@ -50,18 +49,10 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      # Сначала checkout: gh внутри Actions требует git-репозиторий для вывода
-      # owner/repo, поэтому запросы к API не должны идти до checkout.
-      # Ревьюим точный head-коммит PR из события (для workflow_dispatch head
-      # берётся из метаданных PR ниже — там checkout пропускается).
-      - name: Checkout PR head
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@v4
-        with:
-          # Полная история для git log/diff/show в ревью.
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
-
+      # gh внутри GitHub Actions требует git-репозиторий для вывода owner/repo.
+      # Для pull_request head-коммит known из события, поэтому resolve может
+      # идти и после checkout. Но единый путь для обоих событий: сначала
+      # resolve с явным --repo (без git-контекста), затем checkout по head.sha.
       - name: Resolve PR context
         id: pr
         env:
@@ -73,8 +64,10 @@ jobs:
           else
             PR_NUMBER="${{ github.event.pull_request.number }}"
           fi
-          # Метаданные PR (в т.ч. head.sha) — единый источник для отчёта.
-          gh pr view "${PR_NUMBER}" --json headRefOid,baseRefOid > pr-meta.json
+          # Метаданные PR (в т.ч. head.sha) — единый источник для checkout и отчёта.
+          # --repo обязателен: до checkout git-контекста нет, gh не выведет owner/repo.
+          gh pr view "${PR_NUMBER}" --repo "${{ github.repository }}" \
+            --json headRefOid,baseRefOid > pr-meta.json
           HEAD_SHA=$(jq -r .headRefOid pr-meta.json)
           BASE_SHA=$(jq -r .baseRefOid pr-meta.json)
 
@@ -83,6 +76,16 @@ jobs:
             echo "head_sha=${HEAD_SHA}"
             echo "base_sha=${BASE_SHA}"
           } >> "$GITHUB_OUTPUT"
+
+      # Ревьюим точный head-коммит PR. Для workflow_dispatch head берётся из
+      # resolve-шага; если коммит уже недоступен в ветках, checkout падает и
+      # job завершается — ручной запуск по устаревшему PR не имеет смысла.
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          # Полная история для git log/diff/show в ревью.
+          fetch-depth: 0
+          ref: ${{ steps.pr.outputs.head_sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -131,14 +134,17 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Run OpenCode review
+        id: review
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           # GITHUB_TOKEN: комментарии ревьюера не перезапускают workflow
           # (события от GITHUB_TOKEN не триггерят on:).
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Ревьюеру запрещено всё, кроме чтения: правка файлов, вопросы,
-          # подагенты, сеть. В shell разрешены только команды чтения
-          # (см. список в промпте); конвейеры | запрещены.
+          # подагенты, сеть, запись в PR. В shell разрешены только команды
+          # чтения (см. список в промпте); конвейеры | запрещены.
+          # gh api намеренно НЕ разрешён: с GITHUB_TOKEN (pull-requests: write)
+          # он позволил бы агенту менять PR вопреки изоляции ревьюера.
           OPENCODE_CONFIG_CONTENT: >-
             {"permissions":[
               {"action":"edit","resource":"*","effect":"deny"},
@@ -152,7 +158,6 @@ jobs:
               {"action":"shell","resource":"gh pr checks *","effect":"allow"},
               {"action":"shell","resource":"gh issue view *","effect":"allow"},
               {"action":"shell","resource":"gh run view *","effect":"allow"},
-              {"action":"shell","resource":"gh api *","effect":"allow"},
               {"action":"shell","resource":"git diff *","effect":"allow"},
               {"action":"shell","resource":"git log *","effect":"allow"},
               {"action":"shell","resource":"git show *","effect":"allow"},
@@ -190,14 +195,15 @@ jobs:
 
           ## Задача
 
-          Проведи ревью изменений по критериям из REVIEW.md и опубликуй
-          результат одним комментарием в PR через gh pr comment.
+          Проведи ревью изменений по критериям из REVIEW.md и верни результат
+          текстом (одним сообщением). Публикацию комментария в PR выполняет
+          workflow отдельным шагом — commenting в PR тебе запрещён.
 
           ## Инструкции
 
           1. Изучи diff и контекст PR. При необходимости читай файлы репозитория
              и историю через разрешённые команды чтения: gh pr view, gh pr diff,
-             gh pr checks, gh issue view, gh run view, gh api, git diff, git log,
+             gh pr checks, gh issue view, gh run view, git diff, git log,
              git show, git status. Конвейеры | не используй.
           2. Проверь основной и негативные сценарии, пересечения бронирований
              (полуоткрытые интервалы [start, end), касание ≠ пересечение,
@@ -207,9 +213,8 @@ jobs:
              поломка основного сценария и инвариантов домена, потом Edge-кейсы.
           4. Если замечаний нет — так и напиши: ревью пройдено, инварианты
              домена не нарушены.
-          5. Итог опубликуй одним комментарием в PR через
-             gh pr comment ${PR_NUMBER} --body-file <file>. Файлы репозитория
-             менять запрещено — ты только ревьюер.
+          5. Итог верни текстом одним сообщением — публикацию комментария
+             в PR выполняет workflow отдельным шагом, менять файлы запрещено.
           6. Пиши по-русски. Не задавай вопросов — интерактив в CI недоступен,
              принимай разумные решения самостоятельно."
 
@@ -221,4 +226,19 @@ jobs:
             --auto \
             --archived \
             --model opencode/deepseek-v4.1-flash-free \
-            "$(cat review-prompt.txt)"
+            "$(cat review-prompt.txt)" | tee review-output.txt
+
+      # Публикация результата ревью отдельным шагом: у workflow есть
+      # pull-requests: write, а агент — нет (изоляция ревьюера).
+      - name: Publish review comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          if [ ! -s review-output.txt ]; then
+            echo "Пустой вывод агента — комментарий не публикуется."
+            exit 0
+          fi
+          gh pr comment "${PR_NUMBER}" --repo "${{ github.repository }}" \
+            --body-file review-output.txt

@@ -30,6 +30,14 @@ jobs:
       actions: read
 
     steps:
+      # Checkout ПЕРВЫМ: gh внутри GitHub Actions требует git-репозиторий для
+      # вывода owner/repo, поэтому все шаги с gh (лимит, отчёты, агент) должны
+      # идти после checkout.
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.AGENT_GITHUB_TOKEN }}
+
       # ─── Лимит запусков на PR (до вызова модели) ────────────────────────────
       # Счётчик строится по истории комментариев PR: каждая команда /oc или
       # /opencode на PR — один запуск агента. Запуски, триггернутые комментарием
@@ -40,6 +48,9 @@ jobs:
       # Отменённые и упавшие по таймауту запуски в счётчик попадают: они
       # оставили команду /oc. Ветка Re-run (run_attempt внутри одного run)
       # нового запуска не создаёт и счётчик не увеличивает.
+      # Считаются только команды владельца (author_association == OWNER):
+      # только они запускают job, поэтому чужие /oc не должны увеличивать
+      # счётчик и блокировать владельца (иначе — ложное исчерпание лимита).
       - name: Check PR run limit
         id: limit
         if: >-
@@ -51,6 +62,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
           IS_PR: ${{ github.event.pull_request != null || github.event.issue.pull_request != null }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          OWNER_LOGIN: ${{ github.repository_owner }}
           MAX_PR_RUNS: '3'
         run: |
           set -euo pipefail
@@ -66,6 +78,8 @@ jobs:
           # - pulls/<n>/comments — inline-комментарии к diff PR.
           # Страницы пагинации склеиваются в JSONL и считаются одним jq -s:
           # gh не поддерживает --slurp вместе с --jq/--template.
+          # Считаются только команды владельца (не Bot и автор == OWNER
+          # репозитория): чужие /oc job не запускают и счётчик не увеличивают.
           # Считаем все такие команды: даже упавший или отменённый запуск
           # оставил команду и поэтому увеличивает счётчик.
           CMD_COUNT=$(
@@ -73,7 +87,8 @@ jobs:
               gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100"
               gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100"
             } | jq -s \
-              '[.[][] | select((.user.type != "Bot") and ((.body | startswith("/oc")) or (.body | startswith("/opencode"))))] | length'
+              --arg owner "${OWNER_LOGIN}" \
+              '[.[][] | select((.user.type != "Bot") and (.user.login == $owner) and ((.body | startswith("/oc")) or (.body | startswith("/opencode"))))] | length'
           )
 
           echo "Команд /oc на PR: ${CMD_COUNT} (лимит ${MAX_PR_RUNS})"
@@ -102,7 +117,7 @@ jobs:
           # Для issue_comment на PR head.sha события недоступен — берём HEAD
           # ветки PR из gh, чтобы в отчёте был актуальный SHA.
           if [ -z "${HEAD_SHA}" ]; then
-            HEAD_SHA=$(gh pr view "${PR_NUMBER}" --json headRefOid --jq '.headRefOid')
+            HEAD_SHA=$(gh pr view "${PR_NUMBER}" --repo "${{ github.repository }}" --json headRefOid --jq '.headRefOid')
           fi
 
           BODY=$(printf '%s\n\n' \
@@ -116,7 +131,7 @@ jobs:
             "- Лог запуска: ${RUN_URL}" \
             "- Причина остановки: \`${REASON}\`")
 
-          gh pr comment "${PR_NUMBER}" --body "${BODY}"
+          gh pr comment "${PR_NUMBER}" --repo "${{ github.repository }}" --body "${BODY}"
 
       - name: Finish without model call
         if: steps.limit.outputs.exceeded == 'true'
@@ -124,12 +139,6 @@ jobs:
           echo "limit_exhausted: job завершается без вызова модели."
 
       # ─── Основная часть: только если лимит не исчерпан ──────────────────────
-      - name: Checkout repository
-        if: steps.limit.outputs.exceeded != 'true'
-        uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.AGENT_GITHUB_TOKEN }}
-
       - name: Setup Node.js
         if: steps.limit.outputs.exceeded != 'true'
         uses: actions/setup-node@v4
@@ -162,13 +171,16 @@ jobs:
           # Контекстные выражения: пустые значения не попадают в env
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          # Для issue_comment на PR github.event.issue.pull_request != null:
+          # номер PR и заголовок берём из issue (PR — это тоже issue).
+          IS_PR: ${{ github.event.pull_request != null || github.event.issue.pull_request != null }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          PR_TITLE: ${{ github.event.pull_request.title || github.event.issue.title }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ -n "${PR_NUMBER}" ]; then
+          if [ "${IS_PR}" = "true" ]; then
             KIND="pull request"
             GH_CMD="pr"
             NUMBER="${PR_NUMBER}"
@@ -268,7 +280,7 @@ jobs:
           # Для issue_comment на PR head.sha события недоступен — берём HEAD
           # ветки PR из gh, чтобы в отчёте был актуальный SHA.
           if [ -z "${HEAD_SHA}" ]; then
-            HEAD_SHA=$(gh pr view "${PR_NUMBER}" --json headRefOid --jq '.headRefOid')
+            HEAD_SHA=$(gh pr view "${PR_NUMBER}" --repo "${{ github.repository }}" --json headRefOid --jq '.headRefOid')
           fi
 
           BODY=$(printf '%s\n\n' \
@@ -281,4 +293,4 @@ jobs:
             "- Лог: ${RUN_URL}" \
             "- Причина остановки: \`${REASON}\`")
 
-          gh pr comment "${PR_NUMBER}" --body "${BODY}" || true
+          gh pr comment "${PR_NUMBER}" --repo "${{ github.repository }}" --body "${BODY}" || true
