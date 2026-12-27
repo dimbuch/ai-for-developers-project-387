@@ -24,6 +24,16 @@ jobs:
        github.event.comment.body == '/oc') &&
       github.event.comment.author_association == 'OWNER'
     runs-on: ubuntu-latest
+    # Общая страховка job'а: без неё зависшие не-агентские шаги (checkout,
+    # gh api в счётчике лимита, checkout PR-ветки, npm, шаг отчёта) держат
+    # runner до дефолтных 360 минут, занимая concurrency-группу issue/PR.
+    # Значение — сумма таймаутов шагов (10 мин на установку CLI + 15 мин на
+    # агента) плюс запас на остальные шаги, чтобы job-level таймаут НЕ срабатывал
+    # раньше шагов и не отменял job ЦЕЛИКОМ: отмена шага агента по своему
+    # timeout-minutes даёт outcome=cancelled (его распознаёт Report stop reason
+    # как timeout), а отмена job целиком лишает шаг отчёта if: always()
+    # возможности выполниться.
+    timeout-minutes: 40
     # Одна задача на issue/PR: новые комментарии не запускают параллельные копии
     concurrency:
       group: opencode-${{ github.event.issue.number || github.event.pull_request.number }}
@@ -304,11 +314,12 @@ jobs:
 
       - name: Install OpenCode CLI and skills
         if: steps.limit.outputs.exceeded != 'true'
-        # Таймаут на шаге установки: npm/registry могут зависнуть, а runner
-        # держался бы до дефолтных 360 минут, занимая concurrency-группу PR.
-        # Job-level timeout-minutes НЕ ставим: он отменил бы job ЦЕЛИКОМ и шаг
-        # отчёта Report stop reason с if: always() не выполнился бы (см.
-        # AGENTS.md и комментарий у Run OpenCode) — поэтому таймауты точечные.
+        # Точечный таймаут на шаг: npm/registry могут зависнуть. Job-level
+        # timeout-minutes (40 мин) при этом остаётся как страховка от
+        # зависших не-агентских шагов, но запас достаточен, чтобы не
+        # отменять job раньше шагов — иначе шаг отчёта Report stop reason
+        # с if: always() не выполнился бы (см. AGENTS.md и комментарий у
+        # Run OpenCode).
         timeout-minutes: 10
         run: |
           npm install --global @opencode/cli@2.5.1
@@ -318,8 +329,9 @@ jobs:
         id: run_opencode
         if: steps.limit.outputs.exceeded != 'true'
         # Таймаут живёт на шаге агента, а не на job: job-level timeout
-        # отменяет job ЦЕЛИКОМ — последующий шаг Report stop reason не
-        # выполнялся бы и комментарий с причиной timeout не появился бы.
+        # (40 мин — страховка от зависших не-агентских шагов) отменяет job
+        # ЦЕЛИКОМ — последующий шаг Report stop reason не выполнялся бы и
+        # комментарий с причиной timeout не появился бы.
         timeout-minutes: 15
         continue-on-error: true
         env:

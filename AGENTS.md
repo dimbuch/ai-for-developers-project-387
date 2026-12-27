@@ -105,9 +105,11 @@ head-коммит PR через `gh pr view` с явным `--repo` и пере�
 - `infra` — сбой любого предшествующего шага (checkout, setup-node, CLI, лимит, checkout PR-ветки);
 - `agent_failed` — упал именно шаг запуска OpenCode (`steps.run_opencode.outcome == 'failure'`).
 Лог текущего ещё не завершённого run не читается; таймаут определяется по outcome шага агента.
-`timeout-minutes` задан на шаге агента (`Run OpenCode`) с `continue-on-error: true`,
-а не на всём job: job-level таймаут отменял бы job целиком, и шаг отчёта
-`Report stop reason` с `if: always()` не выполнялся бы.
+`timeout-minutes` задан на шаге агента (`Run OpenCode`) с `continue-on-error: true`, а не на всём job:
+job-level таймаут отменял бы job целиком, и шаг отчёта `Report stop reason` с `if: always()` не
+выполнялся бы. Дополнительно у job есть `timeout-minutes: 40` — страховка от зависших не-агентских
+шагов (checkout, gh api, npm): она больше суммы таймаутов шагов, поэтому не отменяет job раньше
+шагов и не мешает шагу отчёта.
 
 ### Агент OpenCode
 
