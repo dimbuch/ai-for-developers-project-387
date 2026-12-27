@@ -94,4 +94,8 @@ jobs:
           name: e2e-results-${{ github.event.pull_request.head.sha }}
           path: e2e-artifacts
           retention-days: 14
+          # overwrite: при re-run того же workflow run артефакт с этим именем
+          # уже существует — без overwrite upload падает с 409 Conflict и
+          # зелёный прогон становится красным.
+          overwrite: true
           if-no-files-found: warn

@@ -76,6 +76,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           OWNER_LOGIN: ${{ github.repository_owner }}
           MAX_PR_RUNS: '3'
+          # head.repo.full_name события: для pull_request_review_comment доступен
+          # прямо в payload; для issue_comment на PR встроенный pull_request у
+          # issue урезан (только url/html_url/diff_url/patch_url) — тогда
+          # запрашиваем через gh api (см. проверку same-repo ниже).
+          EVENT_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
 
@@ -85,6 +90,23 @@ jobs:
             exit 0
           fi
 
+          # ─── Только same-repo PR (как в opencode-review.yml) ─────────────────
+          # Ветка форка недоступна для fetch/push токенами workflow
+          # (AGENT_GITHUB_TOKEN не даёт прав на чужой форк), а при совпадении
+          # имени ветки с веткой базового репозитория fetch взял бы чужой
+          # коммит. Форк-PR пропускаются с поясняющим комментарием.
+          HEAD_REPO="${EVENT_HEAD_REPO}"
+          if [ -z "${HEAD_REPO}" ]; then
+            HEAD_REPO=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.repo.full_name')
+          fi
+          if [ "${HEAD_REPO}" != "${REPO}" ]; then
+            echo "PR из форка (${HEAD_REPO}) — агент работает только с PR этого репозитория, запуск пропускается."
+            echo "exceeded=true" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=fork_pr" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # ─── Лимит по порядковому номеру текущей команды ─────────────────────
           # Команды /oc и /opencode на PR считаются по ДВУМ эндпоинтам:
           # - issues/<n>/comments — обычные комментарии к PR;
           # - pulls/<n>/comments — inline-комментарии к diff PR.
@@ -92,80 +114,82 @@ jobs:
           # gh не поддерживает --slurp вместе с --jq/--template.
           # Считаются только команды владельца (не Bot и автор == OWNER
           # репозитория): чужие /oc job не запускают и счётчик не увеличивают.
-          # Команда определяется ТОЧНО: ^/(oc|opencode)( |\z) — после команды
-          # ровно пробел или абсолютный конец строки (\z; $ в Oniguruma мог бы
-          # сматчиться перед завершающим \n, что НЕ разделитель команды).
+          # Команда определяется ТОЧНО: \A/(oc|opencode)( |\z) — \A это
+          # АБСОЛЮТНОЕ начало строки ($ в Oniguruma мог бы сматчиться в начале
+          # любой строки после \n: лог/цитата/блок кода с «/oc ...» внутри НЕ
+          # команда); после команды ровно пробел или абсолютный конец (\z; $
+          # мог бы сматчиться перед завершающим \n, что НЕ разделитель).
           # Регистронезависимо (тело предваряется ascii_downcase): выражения
           # GitHub Actions нечувствительны к регистру — /OC тоже запускает
           # job, значит счётчик обязан его считать, иначе лимит обходится.
           # Разделитель — ровно пробел (как startsWith('/oc ') в if job'а):
           # /oc\t... job не запускает и счётчик не должен его считать.
           # startswith("/oc") ловил бы и /octopus — ложный запуск/ложный счёт.
-          # Считаем все такие команды, включая
-          # текущую (она уже опубликована на момент обработки события): даже
-          # упавший или отменённый запуск оставил команду и поэтому увеличивает
-          # счётчик.
-          CMD_COUNT=$(
-            {
-              gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100"
-              gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100"
-            } | jq -s \
-              --arg owner "${OWNER_LOGIN}" \
-              '[.[][] | select((.user.type != "Bot") and (.user.login == $owner) and (.body | ascii_downcase | test("^/(oc|opencode)( |\\z)")))] | length'
-          )
-
-          echo "Команд /oc на PR: ${CMD_COUNT} (лимит ${MAX_PR_RUNS})"
-
-          # ─── Защита от удаления/правки текущей команды ────────────────────────
-          # Лимит проверяется по общему числу команд, а отдельная проверка
-          # CURRENT_CMD_FOUND ловит удаление/правку ТЕКУЩЕЙ команды до
-          # обработки: если её id не находится в истории команд (команда
-          # удалена или отредактирована так, что перестала быть командой) —
-          # лимит считается исчерпанным, чтобы исключить обход.
           #
-          # Удаление ПРЕДЫДУЩИХ команд может уменьшить счётчик на 1 и тем
-          # теоретически дать лишнее окно (после N=3 запусков удалить одну
-          # команду и отправить новую — счётчик станет 3). Это документированное
-          # ограничение подхода: timeline API (comment_deleted) не привязан к
-          # конкретному тексту /oc и не позволяет восстановить историю
-          # удалённых команд; полный обход (N удалений → N+1 запуск) требует
-          # отдельного счётчика, переживающего удаление (например, issue с
-          # отметками), что выходит за рамки минимальной правки.
+          # Лимит проверяется по ПОРЯДКОВОМУ НОМЕРУ текущей команды среди
+          # команд владельца (seq), а не по общему числу команд: при
+          # burst-публикации 4+ команд подряд каждый job видит своё место —
+          # первые три (seq 1-3) выполняются, четвёртая и последующие получают
+          # limit_exhausted. Проверка общего числа блокировала бы ВСЕ запуски
+          # сразу (каждый job видел бы N > 3).
+          #
+          # Если текущей команды нет среди подходящих (seq = -1: удалена или
+          # отредактирована до обработки так, что перестала быть командой) —
+          # запуск запрещён: защита от обхода (иначе правка 4-й команды в
+          # обычный текст уменьшала бы число команд и пропускала запуск, хотя
+          # payload события содержит исходный текст команды).
+          #
+          # Порядок в массиве: сначала обычные комментарии, потом inline; у
+          # разных типов команд позиция в конкатенации может не совпадать с
+          # хронологией, но позиции уникальны (1..N), поэтому ровно три команды
+          # получают seq <= 3 — не больше трёх запусков на партию, лимит
+          # сохраняется. Удаление ПРЕДЫДУЩИХ команд сдвигает номера (после N
+          # запусков удалить одну и отправить новую — seq станет <= 3):
+          # документированное ограничение подхода — timeline API не привязан к
+          # тексту /oc и не позволяет восстановить историю удалённых команд;
+          # полный обход требует отдельного счётчика, переживающего удаление,
+          # что выходит за рамки минимальной правки.
           CURRENT_ID=${{ github.event.comment.id }}
 
-          # Прямая проверка наличия id текущей команды в истории: текущая
-          # команда уже опубликована на момент обработки события и должна
-          # быть видна в выдаче API. Если её там нет (удалена/отредактирована
-          # до обработки) — запуск запрещён.
-          CURRENT_CMD_FOUND=$(
+          LIMIT_JSON=$(
             {
               gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100"
               gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100"
-            } | jq -s \
+            } | jq -sc \
+              --arg owner "${OWNER_LOGIN}" \
               --argjson current_id "${CURRENT_ID}" \
-              '[.[][] | select(.id == $current_id)] | length'
+              '[.[][] | select((.user.type != "Bot") and (.user.login == $owner) and (.body | ascii_downcase | test("\\A/(oc|opencode)( |\\z)")))] as $cmds
+               | ($cmds | to_entries | map(select(.value.id == $current_id))) as $found
+               | {seq: (if ($found | length) == 0 then -1 else ($found[0].key + 1) end), total: ($cmds | length)}'
           )
 
-          if [ "${CURRENT_CMD_FOUND}" -eq 0 ]; then
-            echo "Команды с id ${CURRENT_ID} нет в истории — команда удалена/отредактирована до обработки, лимит считается исчерпанным."
+          CMD_SEQ=$(printf '%s' "${LIMIT_JSON}" | jq -r '.seq')
+          CMD_COUNT=$(printf '%s' "${LIMIT_JSON}" | jq -r '.total')
+
+          echo "Команд владельца на PR: ${CMD_COUNT}, номер текущей: ${CMD_SEQ} (лимит ${MAX_PR_RUNS})"
+
+          if [ "${CMD_SEQ}" -eq -1 ]; then
+            echo "Команды с id ${CURRENT_ID} нет среди команд владельца — удалена/отредактирована до обработки, запуск запрещён."
             echo "exceeded=true" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=command_missing" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          # Лимит проверяется по общему числу команд: при N > лимита запуск
-          # запрещён. Удаление предыдущих команд уменьшает счётчик (см. выше).
-          if [ "${CMD_COUNT}" -gt "${MAX_PR_RUNS}" ]; then
+          # Лимит: при seq > лимита запуск запрещён (см. выше про burst и
+          # удаление предыдущих команд).
+          if [ "${CMD_SEQ}" -gt "${MAX_PR_RUNS}" ]; then
             echo "exceeded=true" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=limit_exhausted" >> "$GITHUB_OUTPUT"
           else
             echo "exceeded=false" >> "$GITHUB_OUTPUT"
           fi
 
-          # Счётчик записан: при N > лимита job не вызывает модель
-          # (Report limit exceeded публикует комментарий).
+          # Счётчик записан: при seq > лимита job не вызывает модель
+          # (Report skip reason публикует комментарий).
 
-      # При исчерпании лимита: комментарий с причиной и статусом «нужен человек»,
-      # затем job завершается БЕЗ вызова модели.
-      - name: Report limit exceeded
+      # При остановке по лимиту/форку/правке команды: комментарий с причиной и
+      # статусом «нужен человек», затем job завершается БЕЗ вызова модели.
+      - name: Report skip reason
         if: steps.limit.outputs.exceeded == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -174,10 +198,27 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           MAX_PR_RUNS: '3'
+          SKIP_REASON: ${{ steps.limit.outputs.skip_reason }}
         run: |
           set -euo pipefail
 
-          REASON="limit_exhausted"
+          REASON="${SKIP_REASON}"
+          case "${REASON}" in
+            fork_pr)
+              HEADLINE="**[fork_pr] Агент остановлен — нужен человек.**"
+              DETAIL="Агент OpenCode работает только с PR этого репозитория: ветка форка недоступна для fetch/push, а при совпадении имён веток fetch взял бы чужой коммит. Форк-PR пропускаются — как в opencode-review.yml."
+              ;;
+            command_missing)
+              HEADLINE="**[limit_exhausted] Агент остановлен — нужен человек.**"
+              DETAIL="Текущая команда /oc удалена или отредактирована до обработки — запуск запрещён (защита от обхода лимита через правку команды)."
+              ;;
+            *)
+              REASON="limit_exhausted"
+              HEADLINE="**[limit_exhausted] Агент остановлен — нужен человек.**"
+              DETAIL="Лимит ${MAX_PR_RUNS} запусков агента OpenCode на этот PR исчерпан. Новые комментарии /oc /opencode не вызывают модель до разбора ситуации человеком."
+              ;;
+          esac
+
           # Для issue_comment на PR head.sha события недоступен — берём HEAD
           # ветки PR из gh, чтобы в отчёте был актуальный SHA.
           if [ -z "${HEAD_SHA}" ]; then
@@ -185,10 +226,9 @@ jobs:
           fi
 
           BODY=$(printf '%s\n\n' \
-            "**[${REASON}] Агент остановлен — нужен человек.**" \
+            "${HEADLINE}" \
             "" \
-            "Лимит ${MAX_PR_RUNS} запусков агента OpenCode на этот PR исчерпан." \
-            "Новые комментарии /oc /opencode не вызывают модель до разбора ситуации человеком." \
+            "${DETAIL}" \
             "" \
             "- Последний SHA: \`${HEAD_SHA}\`" \
             "- Attempt: ${RUN_ATTEMPT}" \
@@ -199,8 +239,10 @@ jobs:
 
       - name: Finish without model call
         if: steps.limit.outputs.exceeded == 'true'
+        env:
+          SKIP_REASON: ${{ steps.limit.outputs.skip_reason }}
         run: |
-          echo "limit_exhausted: job завершается без вызова модели."
+          echo "skip_reason=${SKIP_REASON}: job завершается без вызова модели."
 
       # ─── Основная часть: только если лимит не исчерпан ──────────────────────
       # Команда к PR должна исполняться на ветке/коммите PR: для issue_comment
@@ -262,6 +304,12 @@ jobs:
 
       - name: Install OpenCode CLI and skills
         if: steps.limit.outputs.exceeded != 'true'
+        # Таймаут на шаге установки: npm/registry могут зависнуть, а runner
+        # держался бы до дефолтных 360 минут, занимая concurrency-группу PR.
+        # Job-level timeout-minutes НЕ ставим: он отменил бы job ЦЕЛИКОМ и шаг
+        # отчёта Report stop reason с if: always() не выполнился бы (см.
+        # AGENTS.md и комментарий у Run OpenCode) — поэтому таймауты точечные.
+        timeout-minutes: 10
         run: |
           npm install --global @opencode/cli@2.5.1
           npx --yes skills@latest add mattpocock/skills --skill '*' --agent opencode --global --yes
