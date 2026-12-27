@@ -60,6 +60,12 @@ jobs:
     # Таймаут с запасом к лимиту агента (10 мин): workflow — 15 мин.
     timeout-minutes: 15
 
+    # Output job'а доступен downstream-job через needs.review.outputs.*
+    # только если объявлен здесь: иначе GITHUB_OUTPUT пишется, но в
+    # outputs job'а не попадает (publish получил бы пустой review_body).
+    outputs:
+      review_body: ${{ steps.review.outputs.review_body }}
+
     steps:
       # gh внутри GitHub Actions требует git-репозиторий для вывода owner/repo.
       # Для pull_request head-коммит known из события, поэтому resolve может
