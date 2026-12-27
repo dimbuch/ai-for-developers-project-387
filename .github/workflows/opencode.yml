@@ -171,10 +171,14 @@ jobs:
           # последовательных seq вместо 3.
           CURRENT_ID=${{ github.event.comment.id }}
 
+          # Каждый gh api --paginate выводит свою JSON-страницу; склеиваем их
+          # в один JSONL через jq -s (каждая страница — отдельный элемент
+          # массива), потом [.[][]] разворачивает массив массивов в плоский
+          # список комментариев.
           LIMIT_JSON=$(
             {
-              gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100"
-              gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100"
+              gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100" | jq -c '.'
+              gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100" | jq -c '.'
             } | jq -sc \
               --arg owner "${OWNER_LOGIN}" \
               --argjson current_id "${CURRENT_ID}" \
