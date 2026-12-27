@@ -335,6 +335,11 @@ function AdminPage() {
                     <div className="admin-booking-content">
                       <span className="admin-booking-type">{booking.eventTypeName}</span>
                       <span className="admin-booking-guest">{booking.guestName}</span>
+                      {booking.topic && (
+                        <span className="admin-booking-topic" data-testid="booking-topic">
+                          Тема разговора: {booking.topic}
+                        </span>
+                      )}
                       <span className="admin-booking-time">
                         {formatBookingTime(booking.startsAt)}
                       </span>
