@@ -31,34 +31,54 @@ jobs:
 
     steps:
       # ─── Лимит запусков на PR (до вызова модели) ────────────────────────────
-      # Считаем все запуски этого workflow на ветке head-коммита PR через
-      # GITHUB_TOKEN (actions: read). run_attempt не используется: при Re-run он растёт
-      # внутри одного run, а лимит должен учитывать и повторные запуски, и
-      # отмены, и таймауты — всё, что видно в истории runs.
+      # Счётчик строится по истории комментариев PR: каждая команда /oc или
+      # /opencode на PR — один запуск агента. Запуски, триггернутые комментарием
+      # к PR, исполняются на дефолтной ветке и в записи run не несут привязки
+      # к PR (head_branch=main, pull_requests=[], а параметр branch у runs API
+      # фильтрует по имени ветки, не по SHA), поэтому посчитать их per-PR
+      # через историю runs невозможно.
+      # Отменённые и упавшие по таймауту запуски в счётчик попадают: они
+      # оставили команду /oc. Ветка Re-run (run_attempt внутри одного run)
+      # нового запуска не создаёт и счётчик не увеличивает.
       - name: Check PR run limit
         id: limit
-        if: github.event_name == 'pull_request_review_comment'
+        if: >-
+          github.event_name == 'pull_request_review_comment' ||
+          github.event_name == 'issue_comment'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          IS_PR: ${{ github.event.pull_request != null || github.event.issue.pull_request != null }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           MAX_PR_RUNS: '3'
         run: |
           set -euo pipefail
 
-          # Все запуски workflow на ветке PR (любой статус: success, failure,
-          # cancelled, in_progress). Лимит распространяется и на отменённые, и на
-          # повторные (Re-run) запуски — они суммируются в истории runs.
-          # Фильтр branch=<head-sha> оставляет только запуски на ветке PR:
-          # issue_comment-запуски по main в счётчик не попадают.
-          # --slurp склеивает страницы пагинации в один массив; jq считает все
-          # запуски всех страниц, а не только первую (per_page=100).
-          TOTAL_RUNS=$(gh api --paginate --slurp "repos/${REPO}/actions/workflows/opencode.yml/runs?branch=${HEAD_SHA}&per_page=100" --jq '[.[].workflow_runs[]] | length')
+          if [ "${IS_PR}" != "true" ]; then
+            echo "Комментарий не к PR — лимит не применяется."
+            echo "exceeded=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
-          echo "Запусков workflow на ветке PR: ${TOTAL_RUNS} (лимит ${MAX_PR_RUNS})"
+          # Команды /oc и /opencode на PR считаются по Двум эндпоинтам:
+          # - issues/<n>/comments — обычные комментарии к PR;
+          # - pulls/<n>/comments — inline-комментарии к diff PR.
+          # Страницы пагинации склеиваются в JSONL и считаются одним jq -s:
+          # gh не поддерживает --slurp вместе с --jq/--template.
+          # Считаем все такие команды: даже упавший или отменённый запуск
+          # оставил команду и поэтому увеличивает счётчик.
+          CMD_COUNT=$(
+            {
+              gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100"
+              gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100"
+            } | jq -s \
+              '[.[][] | select((.user.type != "Bot") and ((.body | startswith("/oc")) or (.body | startswith("/opencode"))))] | length'
+          )
 
-          if [ "${TOTAL_RUNS}" -gt "${MAX_PR_RUNS}" ]; then
+          echo "Команд /oc на PR: ${CMD_COUNT} (лимит ${MAX_PR_RUNS})"
+
+          if [ "${CMD_COUNT}" -gt "${MAX_PR_RUNS}" ]; then
             echo "exceeded=true" >> "$GITHUB_OUTPUT"
           else
             echo "exceeded=false" >> "$GITHUB_OUTPUT"
@@ -70,7 +90,7 @@ jobs:
         if: steps.limit.outputs.exceeded == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -79,6 +99,11 @@ jobs:
           set -euo pipefail
 
           REASON="limit_exhausted"
+          # Для issue_comment на PR head.sha события недоступен — берём HEAD
+          # ветки PR из gh, чтобы в отчёте был актуальный SHA.
+          if [ -z "${HEAD_SHA}" ]; then
+            HEAD_SHA=$(gh pr view "${PR_NUMBER}" --json headRefOid --jq '.headRefOid')
+          fi
 
           BODY=$(printf '%s\n\n' \
             "**[${REASON}] Агент остановлен — нужен человек.**" \
@@ -192,17 +217,25 @@ jobs:
       - name: Report stop reason
         if: >-
           always() &&
-          github.event_name == 'pull_request_review_comment' &&
+          (github.event_name == 'pull_request_review_comment' ||
+           github.event_name == 'issue_comment') &&
           steps.limit.outputs.exceeded != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          IS_PR: ${{ github.event.pull_request != null || github.event.issue.pull_request != null }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           JOB_CONCLUSION: ${{ job.status }}
         run: |
           set -uo pipefail
+
+          # Отчёт публикуется только для команд на PR: на ISSUE комментарий
+          # уходит через основной шаг (gh issue comment).
+          if [ "${IS_PR}" != "true" ]; then
+            exit 0
+          fi
 
           # Классификация по conclusion job'а и логу.
           REASON="infra"
@@ -230,6 +263,12 @@ jobs:
               REASON="timeout"
               DETAIL="Запуск упёрся в таймаут (15 минут)."
             fi
+          fi
+
+          # Для issue_comment на PR head.sha события недоступен — берём HEAD
+          # ветки PR из gh, чтобы в отчёте был актуальный SHA.
+          if [ -z "${HEAD_SHA}" ]; then
+            HEAD_SHA=$(gh pr view "${PR_NUMBER}" --json headRefOid --jq '.headRefOid')
           fi
 
           BODY=$(printf '%s\n\n' \
