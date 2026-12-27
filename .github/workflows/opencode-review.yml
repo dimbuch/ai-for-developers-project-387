@@ -166,10 +166,14 @@ jobs:
           fi
           # Уникальный heredoc-разделитель для GITHUB_OUTPUT: фиксированный
           # GH_EOF мог совпасть со строкой в теле PR/diff и оборвать value.
+          # ВАЖНО: printf '%s' не добавляет завершающий \n — значение
+          # склеивается с delimiter-строкой, и jq на входе получает
+          # «...}ghadelimiter_...» (parse error). Поэтому пишем значение
+          # с завершающим переводом строки (printf '%s\n').
           DELIM="ghadelimiter_$(uuidgen)"
           {
             echo "base_config_content<<${DELIM}"
-            printf '%s' "${BASE_CONFIG_CONTENT}"
+            printf '%s\n' "${BASE_CONFIG_CONTENT}"
             echo "${DELIM}"
           } >> "$GITHUB_OUTPUT"
 
