@@ -169,6 +169,11 @@ function BookingPage() {
   const handleBooking = async (e: FormEvent) => {
     e.preventDefault()
 
+    // Сбрасываем ошибки перед валидацией — иначе предыдущая ошибка
+    // останется на экране, даже если поле уже исправлено
+    setNameError('')
+    setTopicError('')
+
     const trimmedName = guestName.trim()
     if (trimmedName.length < 1 || trimmedName.length > 100) {
       setNameError('Имя должно быть от 1 до 100 символов')
@@ -341,7 +346,10 @@ function BookingPage() {
                     id="guest-name"
                     type="text"
                     value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
+                    onChange={(e) => {
+                      setGuestName(e.target.value)
+                      setNameError('')
+                    }}
                     placeholder="Иван Гость"
                     maxLength={100}
                     required
@@ -355,7 +363,10 @@ function BookingPage() {
                     id="booking-topic"
                     type="text"
                     value={topic}
-                    onChange={(e) => setTopic(e.target.value)}
+                    onChange={(e) => {
+                      setTopic(e.target.value)
+                      setTopicError('')
+                    }}
                     placeholder="Необязательно"
                   />
                   {topicError && <p className="booking-form-error" role="alert">{topicError}</p>}
