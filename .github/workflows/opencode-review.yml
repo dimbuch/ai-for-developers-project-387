@@ -50,6 +50,18 @@ jobs:
     timeout-minutes: 15
 
     steps:
+      # Сначала checkout: gh внутри Actions требует git-репозиторий для вывода
+      # owner/repo, поэтому запросы к API не должны идти до checkout.
+      # Ревьюим точный head-коммит PR из события (для workflow_dispatch head
+      # берётся из метаданных PR ниже — там checkout пропускается).
+      - name: Checkout PR head
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          # Полная история для git log/diff/show в ревью.
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
       - name: Resolve PR context
         id: pr
         env:
@@ -61,7 +73,7 @@ jobs:
           else
             PR_NUMBER="${{ github.event.pull_request.number }}"
           fi
-          # Метаданные PR (в т.ч. head.sha) — единый источник для checkout и отчёта.
+          # Метаданные PR (в т.ч. head.sha) — единый источник для отчёта.
           gh pr view "${PR_NUMBER}" --json headRefOid,baseRefOid > pr-meta.json
           HEAD_SHA=$(jq -r .headRefOid pr-meta.json)
           BASE_SHA=$(jq -r .baseRefOid pr-meta.json)
@@ -71,15 +83,6 @@ jobs:
             echo "head_sha=${HEAD_SHA}"
             echo "base_sha=${BASE_SHA}"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Checkout PR head
-        uses: actions/checkout@v4
-        with:
-          # Полная история для git log/diff/show в ревью.
-          fetch-depth: 0
-          # Ревьюим точный head-коммит PR (для workflow_dispatch head может
-          # уже не существовать в ветках — checkout падает, но job не нужен).
-          ref: ${{ steps.pr.outputs.head_sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
