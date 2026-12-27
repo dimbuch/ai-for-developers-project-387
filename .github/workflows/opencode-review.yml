@@ -279,24 +279,9 @@ jobs:
           # конфиг, поэтому head opencode.json становится неактуальным.
           # Правила из base-конфига (например, external_directory deny)
           # дополняются политиками ревью ниже.
-          OPENCODE_CONFIG_CONTENT: >-
-            {"permissions":[
-              {"action":"edit","resource":"*","effect":"deny"},
-              {"action":"question","resource":"*","effect":"deny"},
-              {"action":"subagent","resource":"*","effect":"deny"},
-              {"action":"webfetch","resource":"*","effect":"deny"},
-              {"action":"websearch","resource":"*","effect":"deny"},
-              {"action":"shell","resource":"*","effect":"deny"},
-              {"action":"shell","resource":"gh pr view *","effect":"allow"},
-              {"action":"shell","resource":"gh pr diff *","effect":"allow"},
-              {"action":"shell","resource":"gh pr checks *","effect":"allow"},
-              {"action":"shell","resource":"gh issue view *","effect":"allow"},
-              {"action":"shell","resource":"gh run view *","effect":"allow"},
-              {"action":"shell","resource":"git diff *","effect":"allow"},
-              {"action":"shell","resource":"git log *","effect":"allow"},
-              {"action":"shell","resource":"git show *","effect":"allow"},
-              {"action":"shell","resource":"git status *","effect":"allow"}
-            ]}
+          # JSON строго однострочный: folded-блок (>-) сохраняет переносы
+          # строк, а jq не парсит многострочный JSON (parse error).
+          OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"edit","resource":"*","effect":"deny"},{"action":"question","resource":"*","effect":"deny"},{"action":"subagent","resource":"*","effect":"deny"},{"action":"webfetch","resource":"*","effect":"deny"},{"action":"websearch","resource":"*","effect":"deny"},{"action":"shell","resource":"*","effect":"deny"},{"action":"shell","resource":"gh pr view *","effect":"allow"},{"action":"shell","resource":"gh pr diff *","effect":"allow"},{"action":"shell","resource":"gh pr checks *","effect":"allow"},{"action":"shell","resource":"gh issue view *","effect":"allow"},{"action":"shell","resource":"gh run view *","effect":"allow"},{"action":"shell","resource":"git diff *","effect":"allow"},{"action":"shell","resource":"git log *","effect":"allow"},{"action":"shell","resource":"git show *","effect":"allow"},{"action":"shell","resource":"git status *","effect":"allow"}]}'
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           PR_VIEW: ${{ steps.context.outputs.pr_view }}
