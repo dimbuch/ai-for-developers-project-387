@@ -171,25 +171,31 @@ jobs:
           # последовательных seq вместо 3.
           CURRENT_ID=${{ github.event.comment.id }}
 
+          # Собираем комментарии из двух эндпоинтов в отдельные файлы и
+          # считаем одним jq -s: gh api --paginate выводит каждую страницу
+          # как отдельный JSON-массив; jq -s slurp'ит файлы в массив
+          # массивов, а (add // []) безопасно объединяет страницы в один
+          # плоский список (даже если один из эндпоинтов вернул [] или
+          # ничего).
+          gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100" > /tmp/issue_comments.json
+          gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100" > /tmp/pull_comments.json
+
           LIMIT_JSON=$(
-            {
-              gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100"
-              gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100"
-            } | jq -sc \
+            jq -s \
               --arg owner "${OWNER_LOGIN}" \
               --argjson current_id "${CURRENT_ID}" \
               '
-                # Команды владельца
-                [.[][] | select((.user.type != "Bot") and (.user.login == $owner) and (.body | ascii_downcase | test("\\A/(oc|opencode)( |\\z)")))]
+                (add // []) as $all
+
+                | [$all[] | select((.user.type != "Bot") and (.user.login == $owner) and (.body | ascii_downcase | test("\\A/(oc|opencode)( |\\z)")))]
                 | sort_by(.created_at, .id) as $cmds
+
                 | ($cmds | to_entries | map(select(.value.id == $current_id))) as $found
                 | ($cmds | length) as $cmd_count
                 | ($found | if length == 0 then -1 else .[0].key + 1 end) as $cmd_seq
-                # Ответы/отчёты бота OpenCode (заголовки ответов и остановок)
-                | ([.[][] | select((.user.type == "Bot") and (.body | test("^\\*\\*OpenCode:|^\\*\\*\\[limit_exhausted\\]|^\\*\\*\\[fork_pr\\]")))] | length) as $bot_reports
-                # Эффективный seq: максимум из seq команды и числа bot-отчётов + 1
+                | ([$all[] | select((.user.type == "Bot") and (.body | test("^\\*\\*OpenCode:|^\\*\\*\\[limit_exhausted\\]|^\\*\\*\\[fork_pr\\]")))] | length) as $bot_reports
                 | {seq: ([$cmd_seq, ($bot_reports + 1)] | max), total: $cmd_count, bot_reports: $bot_reports}
-              '
+              ' /tmp/issue_comments.json /tmp/pull_comments.json
           )
 
           CMD_SEQ=$(printf '%s' "${LIMIT_JSON}" | jq -r '.seq')
