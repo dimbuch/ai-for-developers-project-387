@@ -53,7 +53,7 @@ mise run check
 
 ### Как позвать агента
 
-Добавьте комментарий к issue или PR с одной из команд:
+Добавьте комментарий к issue или PR, начинающийся с одной из команд:
 
 - `/opencode <запрос>` — полная команда
 - `/oc <запрос>` — короткая форма
@@ -70,7 +70,7 @@ mise run check
 - **Секреты** (Settings → Secrets and variables → Actions):
   - `AGENT_GITHUB_TOKEN` — токен для checkout и push (используется в `actions/checkout`);
   - `OPENCODE_API_KEY` — API-ключ провайдера для модели.
-- **Ограничения**: workflow срабатывает только на созданные комментарии (`issue_comment` и `pull_request_review_comment` с `types: [created]`), только если автор — владелец репозитория (`author_association == 'OWNER'`), комментарий не от бота и содержит `/opencode` или `/oc`.
+- **Ограничения**: workflow срабатывает только на созданные комментарии (`issue_comment` и `pull_request_review_comment` с `types: [created]`), только если автор — владелец репозитория (`author_association == 'OWNER'`), комментарий не от бота и начинается с `/opencode ` или `/oc ` (либо состоит ровно из команды). Упоминание `/opencode` внутри текста или пути к файлу (например, `.github/workflows/opencode.yml`) запуск не вызывает.
 
 ### Что делает агент
 
@@ -90,7 +90,7 @@ mise run check
 
 ### Где смотреть результаты
 
-Запуски workflow видны во вкладке **Actions** репозитория: workflow «OpenCode». Логи шагов содержать вывод агента, а ответ публикуется комментарием в самом issue/PR.
+Запуски workflow видны во вкладке **Actions** репозитория: workflow «OpenCode». Логи шагов содержат вывод агента, а ответ публикуется комментарием в самом issue/PR.
 
 ## Деплой
 
@@ -128,18 +128,20 @@ export RENDER_API_KEY=rnd_your_api_key_here
 
 #### Конфигурация opencode.json
 
-Файл `opencode.json` в корне проекта содержит настройки MCP-сервера Render:
+MCP-сервер Render настраивается в пользовательском конфиге OpenCode (`~/.config/opencode/opencode.json`), а не в `opencode.json` репозитория (в репозитории лежат только правила permissions):
 
 ```json
 {
-  "mcpServers": {
-    "render": {
-      "type": "remote",
-      "url": "https://mcp.render.com/mcp",
-      "enabled": true,
-      "oauth": false,
-      "headers": {
-        "Authorization": "Bearer {file:~/.config/opencode/RenderAPIKey.txt}"
+  "mcp": {
+    "servers": {
+      "render": {
+        "type": "remote",
+        "url": "https://mcp.render.com/mcp",
+        "enabled": true,
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {file:~/.config/opencode/RenderAPIKey.txt}"
+        }
       }
     }
   }
