@@ -1,0 +1,221 @@
+name: OpenCode Review
+
+# Авторевью pull request'ов агентом OpenCode.
+#
+# Триггеры:
+#   - pull_request (synchronize/labeled/reopened) — для доверенных авторов PR
+#     внутри своего репозитория; фильтр Bot исключает события ботов;
+#   - workflow_dispatch — ручной запуск по номеру PR.
+#
+# Намеренно НЕ используется pull_request_target: код PR исполняется в изолированном
+# раннере на head-коммите и не получает доступа к секретам базового репозитория.
+on:
+  pull_request:
+    types: [synchronize, labeled, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Номер PR для авторевью'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  actions: read
+
+# Одна задача на PR: новая синхронизация отменяет устаревший запуск.
+concurrency:
+  group: opencode-review-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Допустимость запуска:
+    #   - pull_request: автор — доверенный (OWNER/COLLABORATOR/MEMBER), не Bot,
+    #     PR из head-ветки этого же репозитория;
+    #   - workflow_dispatch: запускает только владелец репозитория.
+    if: >-
+      (
+        (
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.user.type != 'Bot' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          contains(fromJSON('["OWNER", "COLLABORATOR", "MEMBER"]'), github.event.pull_request.author_association)
+        ) ||
+        (github.event_name == 'workflow_dispatch')
+      )
+    runs-on: ubuntu-latest
+    # Таймаут с запасом к лимиту агента (10 мин): workflow — 15 мин.
+    timeout-minutes: 15
+
+    steps:
+      - name: Resolve PR context
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            PR_NUMBER="${{ inputs.pr_number }}"
+          else
+            PR_NUMBER="${{ github.event.pull_request.number }}"
+          fi
+          # Метаданные PR (в т.ч. head.sha) — единый источник для checkout и отчёта.
+          gh pr view "${PR_NUMBER}" --json headRefOid,baseRefOid > pr-meta.json
+          HEAD_SHA=$(jq -r .headRefOid pr-meta.json)
+          BASE_SHA=$(jq -r .baseRefOid pr-meta.json)
+
+          {
+            echo "number=${PR_NUMBER}"
+            echo "head_sha=${HEAD_SHA}"
+            echo "base_sha=${BASE_SHA}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          # Полная история для git log/diff/show в ревью.
+          fetch-depth: 0
+          # Ревьюим точный head-коммит PR (для workflow_dispatch head может
+          # уже не существовать в ветках — checkout падает, но job не нужен).
+          ref: ${{ steps.pr.outputs.head_sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install OpenCode CLI
+        run: npm install --global @opencode/cli@2.5.1
+
+      - name: Collect review context
+        id: context
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+
+          # Данные PR: заголовок, тело (ссылки на issue/спецификацию/согласование),
+          # ветки, коммиты.
+          gh pr view "${PR_NUMBER}" --repo "${REPO}" \
+            --json title,body,headRefName,baseRefName,author,commits > pr-view.json
+          {
+            echo "pr_view<<GH_EOF"
+            cat pr-view.json
+            echo "GH_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          # Diff PR против base-ветки: git diff head..base-результат не нужен —
+          # берём каноничный diff из API (тот же, что видит ревьюер в UI).
+          gh pr diff "${PR_NUMBER}" --repo "${REPO}" --color never > pr.diff
+          {
+            echo "pr_diff<<GH_EOF"
+            cat pr.diff
+            echo "GH_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          # Результаты CI на точном head.sha: check-runs этого коммита.
+          gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" \
+            --jq '.check_runs[] | {name, status, conclusion}' > ci-checks.json || true
+          {
+            echo "ci_status<<GH_EOF"
+            cat ci-checks.json
+            echo "GH_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run OpenCode review
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          # GITHUB_TOKEN: комментарии ревьюера не перезапускают workflow
+          # (события от GITHUB_TOKEN не триггерят on:).
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Ревьюеру запрещено всё, кроме чтения: правка файлов, вопросы,
+          # подагенты, сеть. В shell разрешены только команды чтения
+          # (см. список в промпте); конвейеры | запрещены.
+          OPENCODE_CONFIG_CONTENT: >-
+            {"permissions":[
+              {"action":"edit","resource":"*","effect":"deny"},
+              {"action":"question","resource":"*","effect":"deny"},
+              {"action":"subagent","resource":"*","effect":"deny"},
+              {"action":"webfetch","resource":"*","effect":"deny"},
+              {"action":"websearch","resource":"*","effect":"deny"},
+              {"action":"shell","resource":"*","effect":"deny"},
+              {"action":"shell","resource":"gh pr view *","effect":"allow"},
+              {"action":"shell","resource":"gh pr diff *","effect":"allow"},
+              {"action":"shell","resource":"gh pr checks *","effect":"allow"},
+              {"action":"shell","resource":"gh issue view *","effect":"allow"},
+              {"action":"shell","resource":"gh run view *","effect":"allow"},
+              {"action":"shell","resource":"gh api *","effect":"allow"},
+              {"action":"shell","resource":"git diff *","effect":"allow"},
+              {"action":"shell","resource":"git log *","effect":"allow"},
+              {"action":"shell","resource":"git show *","effect":"allow"},
+              {"action":"shell","resource":"git status *","effect":"allow"}
+            ]}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          PR_VIEW: ${{ steps.context.outputs.pr_view }}
+          PR_DIFF: ${{ steps.context.outputs.pr_diff }}
+          CI_STATUS: ${{ steps.context.outputs.ci_status }}
+        run: |
+          set -euo pipefail
+
+          REVIEW_MD=$(cat REVIEW.md)
+
+          PROMPT="Ты — агент OpenCode, выполняющий авторевью pull request'а в репозитории ${{ github.repository }}.
+
+          ## Данные PR
+
+          Номер PR: ${PR_NUMBER}. Точный SHA head-коммита: ${HEAD_SHA}.
+
+          ${PR_VIEW}
+
+          ## Diff PR
+
+          ${PR_DIFF}
+
+          ## Результаты CI на head.sha
+
+          ${CI_STATUS}
+
+          ## Критерии ревью (REVIEW.md)
+
+          ${REVIEW_MD}
+
+          ## Задача
+
+          Проведи ревью изменений по критериям из REVIEW.md и опубликуй
+          результат одним комментарием в PR через gh pr comment.
+
+          ## Инструкции
+
+          1. Изучи diff и контекст PR. При необходимости читай файлы репозитория
+             и историю через разрешённые команды чтения: gh pr view, gh pr diff,
+             gh pr checks, gh issue view, gh run view, gh api, git diff, git log,
+             git show, git status. Конвейеры | не используй.
+          2. Проверь основной и негативные сценарии, пересечения бронирований
+             (полуоткрытые интервалы [start, end), касание ≠ пересечение,
+             глобальная занятость слотов), соседние случаи и границы из REVIEW.md.
+          3. Каждое замечание оформляй в формате REVIEW.md: файл, строка,
+             условие ошибки и её последствия. Ранжируй по серьёзности: сначала
+             поломка основного сценария и инвариантов домена, потом Edge-кейсы.
+          4. Если замечаний нет — так и напиши: ревью пройдено, инварианты
+             домена не нарушены.
+          5. Итог опубликуй одним комментарием в PR через
+             gh pr comment ${PR_NUMBER} --body-file <file>. Файлы репозитория
+             менять запрещено — ты только ревьюер.
+          6. Пиши по-русски. Не задавай вопросов — интерактив в CI недоступен,
+             принимай разумные решения самостоятельно."
+
+          # Промпт в файл, чтобы многострочный текст не терялся при передаче.
+          printf '%s' "${PROMPT}" > review-prompt.txt
+
+          opencode run \
+            --standalone \
+            --auto \
+            --archived \
+            --model opencode/deepseek-v4.1-flash-free \
+            "$(cat review-prompt.txt)"
