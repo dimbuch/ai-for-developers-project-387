@@ -8,15 +8,39 @@ on:
 
 jobs:
   opencode:
-    # Запуск только по команде /opencode или /oc от владельца репозитория, не от бота
+    # Запуск только по команде /opencode или /oc от владельца репозитория, не от бота.
+    # Команда определяется точно: после /oc или /opencode идёт конец строки или
+    # пробел. В if GitHub Actions нет test() и оператора | — только встроенные
+    # функции (startsWith, ==), поэтому точность даёт связка startsWith
+    # (команда с хвостовым пробелом) и == (одиночная команда): /octopus не
+    # проходит ни то, ни другое. Строки в выражениях GitHub Actions
+    # нечувствительны к регистру — /OC тоже запускает job, поэтому jq-regex
+    # счётчика лимита регистронезависим (ascii_downcase), иначе лимит обходится.
     if: >-
       github.event.comment.user.type != 'Bot' &&
-      (contains(github.event.comment.body, '/opencode') ||
-       contains(github.event.comment.body, '/oc')) &&
+      (startsWith(github.event.comment.body, '/opencode ') ||
+       startsWith(github.event.comment.body, '/oc ') ||
+       github.event.comment.body == '/opencode' ||
+       github.event.comment.body == '/oc') &&
       github.event.comment.author_association == 'OWNER'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Одна задача на issue/PR: новые комментарии не запускают параллельные копии
+    # Общая страховка job'а: без неё зависшие не-агентские шаги (checkout,
+    # gh api в счётчике лимита, checkout PR-ветки, npm, шаг отчёта) держат
+    # runner до дефолтных 360 минут, занимая concurrency-группу issue/PR.
+    # Значение — сумма таймаутов шагов (10 мин на установку CLI + 15 мин на
+    # агента) плюс запас на остальные шаги, чтобы job-level таймаут НЕ срабатывал
+    # раньше шагов и не отменял job ЦЕЛИКОМ: отмена шага агента по своему
+    # timeout-minutes даёт outcome=cancelled (его распознаёт Report stop reason
+    # как timeout), а отмена job целиком лишает шаг отчёта if: always()
+    # возможности выполниться.
+    timeout-minutes: 40
+    # Одна задача на issue/PR: concurrency с cancel-in-progress: false удерживает
+    # 1 активный и 1 ожидающий запуск на группу (issue/PR). При burst-серии 4+
+    # команд промежуточные pending-запуски отменяются платформой GitHub Actions,
+    # поэтому не все 3 запуска выполнятся сразу. Лимит в 3 запуска (см. Check PR
+    # run limit) защищает от превышения бюджета по PR — счётчик учитывает все
+    # команды владельца и bot-отчёты, чтобы удаление старых комментариев не
+    # сбрасывало квоту.
     concurrency:
       group: opencode-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: false
@@ -24,19 +48,284 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
+      # actions: read намеренно НЕ выдаётся: счётчик лимита читает историю
+      # комментариев через issues/pulls API (GITHUB_TOKEN), а не через Actions
+      # API (пер-PR история запусков недоступна: runs не привязаны к PR —
+      # head_branch=main, pull_requests=[]). Лишнее право на чтение Actions
+      # не требуется и удалено, чтобы минимизировать permissions job'а.
 
     steps:
+      # Checkout ПЕРВЫМ: gh внутри GitHub Actions требует git-репозиторий для
+      # вывода owner/repo, поэтому все шаги с gh (лимит, отчёты, агент) должны
+      # идти после checkout.
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           token: ${{ secrets.AGENT_GITHUB_TOKEN }}
 
+      # ─── Лимит запусков на PR (до вызова модели) ────────────────────────────
+      # Счётчик строится по истории комментариев PR: каждая команда /oc или
+      # /opencode на PR — один запуск агента. Запуски, триггернутые комментарием
+      # к PR, исполняются на дефолтной ветке и в записи run не несут привязки
+      # к PR (head_branch=main, pull_requests=[], а параметр branch у runs API
+      # фильтрует по имени ветки, не по SHA), поэтому посчитать их per-PR
+      # через историю runs невозможно.
+      # Отменённые и упавшие по таймауту запуски в счётчик попадают: они
+      # оставили команду /oc. Ветка Re-run (run_attempt внутри одного run)
+      # нового запуска не создаёт и счётчик не увеличивает.
+      # Считаются только команды владельца (author_association == OWNER):
+      # только они запускают job, поэтому чужие /oc не должны увеличивать
+      # счётчик и блокировать владельца (иначе — ложное исчерпание лимита).
+      - name: Check PR run limit
+        id: limit
+        if: >-
+          github.event_name == 'pull_request_review_comment' ||
+          github.event_name == 'issue_comment'
+        env:
+          # Read-only токен: шаги лимита/отчётов работают с GITHUB_TOKEN
+          # (issues/pull-requests: write — у workflow), но агент ниже
+          # получает write-токен. Здесь write не нужен.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          IS_PR: ${{ github.event.pull_request != null || github.event.issue.pull_request != null }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          OWNER_LOGIN: ${{ github.repository_owner }}
+          MAX_PR_RUNS: '3'
+          # head.repo.full_name события: для pull_request_review_comment доступен
+          # прямо в payload; для issue_comment на PR встроенный pull_request у
+          # issue урезан (только url/html_url/diff_url/patch_url) — тогда
+          # запрашиваем через gh api (см. проверку same-repo ниже).
+          EVENT_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+
+          if [ "${IS_PR}" != "true" ]; then
+            echo "Комментарий не к PR — лимит не применяется."
+            echo "exceeded=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # ─── Только same-repo PR (как в opencode-review.yml) ─────────────────
+          # Ветка форка недоступна для fetch/push токенами workflow
+          # (AGENT_GITHUB_TOKEN не даёт прав на чужой форк), а при совпадении
+          # имени ветки с веткой базового репозитория fetch взял бы чужой
+          # коммит. Форк-PR пропускаются с поясняющим комментарием.
+          HEAD_REPO="${EVENT_HEAD_REPO}"
+          if [ -z "${HEAD_REPO}" ]; then
+            HEAD_REPO=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.repo.full_name')
+          fi
+          if [ "${HEAD_REPO}" != "${REPO}" ]; then
+            echo "PR из форка (${HEAD_REPO}) — агент работает только с PR этого репозитория, запуск пропускается."
+            echo "exceeded=true" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=fork_pr" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # ─── Лимит по порядковому номеру текущей команды ─────────────────────
+          # Команды /oc и /opencode на PR считаются по ДВУМ эндпоинтам:
+          # - issues/<n>/comments — обычные комментарии к PR;
+          # - pulls/<n>/comments — inline-комментарии к diff PR.
+          # Страницы пагинации склеиваются в JSONL и считаются одним jq -s:
+          # gh не поддерживает --slurp вместе с --jq/--template.
+          # Считаются только команды владельца (не Bot и автор == OWNER
+          # репозитория): чужие /oc job не запускают и счётчик не увеличивают.
+          # Команда определяется ТОЧНО: \A/(oc|opencode)( |\z) — \A это
+          # АБСОЛЮТНОЕ начало строки ($ в Oniguruma мог бы сматчиться в начале
+          # любой строки после \n: лог/цитата/блок кода с «/oc ...» внутри НЕ
+          # команда); после команды ровно пробел или абсолютный конец (\z; $
+          # мог бы сматчиться перед завершающим \n, что НЕ разделитель).
+          # Регистронезависимо (тело предваряется ascii_downcase): выражения
+          # GitHub Actions нечувствительны к регистру — /OC тоже запускает
+          # job, значит счётчик обязан его считать, иначе лимит обходится.
+          # Разделитель — ровно пробел (как startsWith('/oc ') в if job'а):
+          # /oc\t... job не запускает и счётчик не должен его считать.
+          # startswith("/oc") ловил бы и /octopus — ложный запуск/ложный счёт.
+          #
+          # Лимит проверяется по ПОРЯДКОВОМУ НОМЕРУ текущей команды среди
+          # команд владельца (seq), а не по общему числу команд: при
+          # burst-публикации 4+ команд подряд каждый job видит своё место —
+          # первые три (seq 1-3) выполняются, четвёртая и последующие получают
+          # limit_exhausted. Проверка общего числа блокировала бы ВСЕ запуски
+          # сразу (каждый job видел бы N > 3).
+          #
+          # Защита от удаления предыдущих команд: чтобы удаление или
+          # редактирование ранней команды /oc не уменьшало seq и не позволяло
+          # обойти лимит, учитываются также все уже опубликованные ботом
+          # ответы/отчёты OpenCode в этом PR. Их агент или пользователь
+          # случайно не затрёт, а если предыдущая команда была удалена после
+          # запуска, факт её запуска остаётся в истории. Эффективный счётчик —
+          # максимум из (число сохранившихся команд владельца до текущей,
+          # число ответов/отчётов бота в PR) + 1.
+          #
+          # Если текущей команды нет среди подходящих (seq = -1: удалена или
+          # отредактирована до обработки так, что перестала быть командой) —
+          # запуск запрещён: защита от обхода (иначе правка 4-й команды в
+          # обычный текст уменьшала бы число команд и пропускала запуск, хотя
+          # payload события содержит исходный текст команды).
+          #
+          # Хронологическая сортировка: обычные и inline-комментарии
+          # объединяются в один массив и сортируются по created_at (при
+          # равенстве — по id), поэтому seq отражает реальный порядок команд
+          # во времени. Без сортировки 3 inline + 3 обычных давали бы 6
+          # последовательных seq вместо 3.
+          CURRENT_ID=${{ github.event.comment.id }}
+
+          LIMIT_JSON=$(
+            {
+              gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100"
+              gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100"
+            } | jq -sc \
+              --arg owner "${OWNER_LOGIN}" \
+              --argjson current_id "${CURRENT_ID}" \
+              '
+                # Команды владельца
+                [.[][] | select((.user.type != "Bot") and (.user.login == $owner) and (.body | ascii_downcase | test("\\A/(oc|opencode)( |\\z)")))]
+                | sort_by(.created_at, .id) as $cmds
+                | ($cmds | to_entries | map(select(.value.id == $current_id))) as $found
+                | ($cmds | length) as $cmd_count
+                | ($found | if length == 0 then -1 else .[0].key + 1 end) as $cmd_seq
+                # Ответы/отчёты бота OpenCode (заголовки ответов и остановок)
+                | ([.[][] | select((.user.type == "Bot") and (.body | test("^\\*\\*OpenCode:|^\\*\\*\\[limit_exhausted\\]|^\\*\\*\\[fork_pr\\]")))] | length) as $bot_reports
+                # Эффективный seq: максимум из seq команды и числа bot-отчётов + 1
+                | {seq: ([$cmd_seq, ($bot_reports + 1)] | max), total: $cmd_count, bot_reports: $bot_reports}
+              '
+          )
+
+          CMD_SEQ=$(printf '%s' "${LIMIT_JSON}" | jq -r '.seq')
+          CMD_COUNT=$(printf '%s' "${LIMIT_JSON}" | jq -r '.total')
+          BOT_REPORTS=$(printf '%s' "${LIMIT_JSON}" | jq -r '.bot_reports')
+
+          echo "Команд владельца на PR: ${CMD_COUNT}, номер текущей: ${CMD_SEQ}, bot-отчётов: ${BOT_REPORTS} (лимит ${MAX_PR_RUNS})"
+
+          if [ "${CMD_SEQ}" -eq -1 ]; then
+            echo "Команды с id ${CURRENT_ID} нет среди команд владельца — удалена/отредактирована до обработки, запуск запрещён."
+            echo "exceeded=true" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=command_missing" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Лимит: при seq > лимита запуск запрещён (см. выше про burst и
+          # удаление предыдущих команд).
+          if [ "${CMD_SEQ}" -gt "${MAX_PR_RUNS}" ]; then
+            echo "exceeded=true" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=limit_exhausted" >> "$GITHUB_OUTPUT"
+          else
+            echo "exceeded=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Счётчик записан: при seq > лимита job не вызывает модель
+          # (Report skip reason публикует комментарий).
+
+      # При остановке по лимиту/форку/правке команды: комментарий с причиной и
+      # статусом «нужен человек», затем job завершается БЕЗ вызова модели.
+      - name: Report skip reason
+        if: steps.limit.outputs.exceeded == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          MAX_PR_RUNS: '3'
+          SKIP_REASON: ${{ steps.limit.outputs.skip_reason }}
+        run: |
+          set -euo pipefail
+
+          REASON="${SKIP_REASON}"
+          case "${REASON}" in
+            fork_pr)
+              HEADLINE="**[fork_pr] Агент остановлен — нужен человек.**"
+              DETAIL="Агент OpenCode работает только с PR этого репозитория: ветка форка недоступна для fetch/push, а при совпадении имён веток fetch взял бы чужой коммит. Форк-PR пропускаются — как в opencode-review.yml."
+              ;;
+            command_missing)
+              HEADLINE="**[limit_exhausted] Агент остановлен — нужен человек.**"
+              DETAIL="Текущая команда /oc удалена или отредактирована до обработки — запуск запрещён (защита от обхода лимита через правку команды)."
+              ;;
+            *)
+              REASON="limit_exhausted"
+              HEADLINE="**[limit_exhausted] Агент остановлен — нужен человек.**"
+              DETAIL="Лимит ${MAX_PR_RUNS} запусков агента OpenCode на этот PR исчерпан. Новые комментарии /oc /opencode не вызывают модель до разбора ситуации человеком."
+              ;;
+          esac
+
+          # Для issue_comment на PR head.sha события недоступен — берём HEAD
+          # ветки PR из gh, чтобы в отчёте был актуальный SHA.
+          if [ -z "${HEAD_SHA}" ]; then
+            HEAD_SHA=$(gh pr view "${PR_NUMBER}" --repo "${{ github.repository }}" --json headRefOid --jq '.headRefOid')
+          fi
+
+          BODY=$(printf '%s\n\n' \
+            "${HEADLINE}" \
+            "" \
+            "${DETAIL}" \
+            "" \
+            "- Последний SHA: \`${HEAD_SHA}\`" \
+            "- Attempt: ${RUN_ATTEMPT}" \
+            "- Лог запуска: ${RUN_URL}" \
+            "- Причина остановки: \`${REASON}\`")
+
+          gh pr comment "${PR_NUMBER}" --repo "${{ github.repository }}" --body "${BODY}"
+
+      - name: Finish without model call
+        if: steps.limit.outputs.exceeded == 'true'
+        env:
+          SKIP_REASON: ${{ steps.limit.outputs.skip_reason }}
+        run: |
+          echo "skip_reason=${SKIP_REASON}: job завершается без вызова модели."
+
+      # ─── Основная часть: только если лимит не исчерпан ──────────────────────
+      # Команда к PR должна исполняться на ветке/коммите PR: для issue_comment
+      # checkout по умолчанию даёт дефолтную ветку (head_sha события пуст, а
+      # ветка main), поэтому берём актуальные ветку и head-коммит PR через
+      # gh pr view с явным --repo и переключаемся на них до запуска агента.
+      - name: Checkout PR branch
+        if: >-
+          steps.limit.outputs.exceeded != 'true' &&
+          (github.event.pull_request != null || github.event.issue.pull_request != null)
+        env:
+          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          # gh читает GH_TOKEN/GITHUB_TOKEN (AGENT_GITHUB_TOKEN gh не читает):
+          # для gh pr view нужен именно GITHUB_TOKEN, иначе шаг падает на
+          # авторизации и агент не запускается (отчёт infra вместо выполнения).
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HEAD_SHA}" ]; then
+            # issue_comment на PR: head.sha события недоступен — берём ветку и
+            # head-коммит из gh pr view (явный --repo обязателен: gh выводит
+            # owner/repo из git-контекста, но явный --repo надёжнее).
+            PR_META=$(gh pr view "${PR_NUMBER}" --repo "${{ github.repository }}" \
+              --json headRefName,headRefOid)
+            PR_BRANCH=$(printf '%s' "${PR_META}" | jq -r '.headRefName')
+            HEAD_SHA=$(printf '%s' "${PR_META}" | jq -r '.headRefOid')
+          else
+            # pull_request_review_comment: checkout проверяет refs/pull/<n>/merge
+            # в отсоединённом HEAD — git branch --show-current пустой, и
+            # refspec fetch/checkout упал бы. Имя ветки берём из head.ref
+            # события (pull_request.head.ref доступен в payload события).
+            PR_BRANCH="${PR_HEAD_REF}"
+          fi
+          echo "Переключаюсь на ветку PR '${PR_BRANCH}' (HEAD ${HEAD_SHA})."
+          # Fetch/checkout под write-токеном (тот же, под которым checkout
+          # делал репозиторий): fetch origin и так использует embedded-URL
+          # с токеном, но явный переадрес URL надёжнее, чем полагаться на
+          # remotes без перенастройки.
+          git fetch "https://x-access-token:${AGENT_GITHUB_TOKEN}@github.com/${{ github.repository }}" "+refs/heads/${PR_BRANCH}:refs/remotes/origin/${PR_BRANCH}"
+          git checkout -B "${PR_BRANCH}" "origin/${PR_BRANCH}"
+          git status --short --branch
+
       - name: Setup Node.js
+        if: steps.limit.outputs.exceeded != 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '24'
 
       - name: Configure git for agent commits
+        if: steps.limit.outputs.exceeded != 'true'
         run: |
           git config user.name "opencode-agent"
           git config user.email "opencode-agent@users.noreply.github.com"
@@ -44,11 +333,27 @@ jobs:
           AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
 
       - name: Install OpenCode CLI and skills
+        if: steps.limit.outputs.exceeded != 'true'
+        # Точечный таймаут на шаг: npm/registry могут зависнуть. Job-level
+        # timeout-minutes (40 мин) при этом остаётся как страховка от
+        # зависших не-агентских шагов, но запас достаточен, чтобы не
+        # отменять job раньше шагов — иначе шаг отчёта Report stop reason
+        # с if: always() не выполнился бы (см. AGENTS.md и комментарий у
+        # Run OpenCode).
+        timeout-minutes: 10
         run: |
           npm install --global @opencode/cli@2.5.1
           npx --yes skills@latest add mattpocock/skills --skill '*' --agent opencode --global --yes
 
       - name: Run OpenCode
+        id: run_opencode
+        if: steps.limit.outputs.exceeded != 'true'
+        # Таймаут живёт на шаге агента, а не на job: job-level timeout
+        # (40 мин — страховка от зависших не-агентских шагов) отменяет job
+        # ЦЕЛИКОМ — последующий шаг Report stop reason не выполнялся бы и
+        # комментарий с причиной timeout не появился бы.
+        timeout-minutes: 15
+        continue-on-error: true
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -59,10 +364,16 @@ jobs:
           # Контекстные выражения: пустые значения не попадают в env
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          # Для issue_comment на PR github.event.issue.pull_request != null:
+          # номер PR и заголовок берём из issue (PR — это тоже issue).
+          IS_PR: ${{ github.event.pull_request != null || github.event.issue.pull_request != null }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          PR_TITLE: ${{ github.event.pull_request.title || github.event.issue.title }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ -n "${PR_NUMBER}" ]; then
+          if [ "${IS_PR}" = "true" ]; then
             KIND="pull request"
             GH_CMD="pr"
             NUMBER="${PR_NUMBER}"
@@ -102,3 +413,84 @@ jobs:
             --archived \
             --model opencode/deepseek-v4.1-flash-free \
             "$PROMPT"
+
+      # ─── Классификация причин остановки/ошибки (отчёт для PR) ───────────────
+      # timeout — шаг агента упёрся в timeout-minutes (outcome cancelled;
+      # continue-on-error на шаге превращает отмену в success, но outcome
+      # шага остаётся cancelled, поэтому классификация не ломается);
+      # infra — сбой любого предшествующего шага (checkout, setup-node, CLI,
+      # лимит, checkout PR-ветки) или падение не-агентского шага;
+      # agent_failed — упал именно шаг запуска OpenCode (steps.run_opencode.outcome).
+      # Отчёт не публикуется при limit_exhausted (об этом уже сказал лимит-шаг).
+      # ВАЖНО: лог текущего ещё не завершённого run не читаем (gh run view
+      # --log-failed пуст до завершения и не имеет git-контекста при падении
+      # checkout). Таймаут определяем по outcome шага агента.
+      - name: Report stop reason
+        if: >-
+          always() &&
+          (github.event_name == 'pull_request_review_comment' ||
+           github.event_name == 'issue_comment') &&
+          steps.limit.outputs.exceeded != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          IS_PR: ${{ github.event.pull_request != null || github.event.issue.pull_request != null }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          JOB_CONCLUSION: ${{ job.status }}
+          AGENT_OUTCOME: ${{ steps.run_opencode.outcome }}
+        run: |
+          set -uo pipefail
+
+          # Отчёт публикуется только для команд на PR: на ISSUE комментарий
+          # уходит через основной шаг (gh issue comment).
+          if [ "${IS_PR}" != "true" ]; then
+            exit 0
+          fi
+
+          # Классификация по приоритету: сначала outcome шага агента
+          # (timeout/agent_failed), потом conclusion job'а (infra).
+          # ВАЖНО: у шага агента continue-on-error: true — его падение или
+          # отмена по таймауту делают job success, поэтому проверка одного
+          # job.status никогда не классифицировала бы timeout/agent_failed и
+          # отчёт не публиковался бы (именно этот баг поймано ревью).
+          if [ "${AGENT_OUTCOME}" = "cancelled" ]; then
+            # Agent step hit timeout-minutes — outcome cancelled
+            # (continue-on-error делает job success, но outcome шага
+            # остаётся cancelled — классификация по нему корректна).
+            REASON="timeout"
+            DETAIL="Запуск упёрся в таймаут (15 минут)."
+          elif [ "${AGENT_OUTCOME}" = "failure" ]; then
+            # Упал именно шаг запуска OpenCode.
+            REASON="agent_failed"
+            DETAIL="Шаг запуска OpenCode завершился с ошибкой — проверь лог запуска."
+          elif [ "${JOB_CONCLUSION}" != "success" ]; then
+            # infra: сбой любого предшествующего шага (checkout, setup-node,
+            # CLI, лимит, checkout PR-ветки) — агентский шаг при этом не
+            # выполнялся (outcome пустой/skipped).
+            REASON="infra"
+            DETAIL="Сбой инфраструктуры/шагов — проверь лог запуска."
+          else
+            # Всё успешно — «причины остановки» нет, отчёт не публикуется.
+            exit 0
+          fi
+
+          # Для issue_comment на PR head.sha события недоступен — берём HEAD
+          # ветки PR из gh, чтобы в отчёте был актуальный SHA.
+          if [ -z "${HEAD_SHA}" ]; then
+            HEAD_SHA=$(gh pr view "${PR_NUMBER}" --repo "${{ github.repository }}" --json headRefOid --jq '.headRefOid')
+          fi
+
+          BODY=$(printf '%s\n\n' \
+            "**OpenCode: остановка (${REASON}).**" \
+            "" \
+            "${DETAIL}" \
+            "" \
+            "- SHA: \`${HEAD_SHA}\`" \
+            "- Attempt: ${RUN_ATTEMPT}" \
+            "- Лог: ${RUN_URL}" \
+            "- Причина остановки: \`${REASON}\`")
+
+          gh pr comment "${PR_NUMBER}" --repo "${{ github.repository }}" --body "${BODY}" || true
+

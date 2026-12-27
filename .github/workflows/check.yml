@@ -27,3 +27,75 @@ jobs:
 
       - name: Run checks
         run: mise run check
+
+  # E2E на PR выполняется на точном head.sha из события pull_request,
+  # а не на merge-коммите: github.event.pull_request.head.sha — это SHA,
+  # который увидит ревьюер и на котором были запущены остальные проверки.
+  e2e:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      # Checkout именно head-коммита PR (ref из события, не merge-результат).
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Verify checkout SHA
+        run: |
+          set -euo pipefail
+          ACTUAL_SHA=$(git rev-parse HEAD)
+          EXPECTED_SHA="${{ github.event.pull_request.head.sha }}"
+          echo "HEAD: ${ACTUAL_SHA}"
+          echo "Ожидаемый head.sha PR: ${EXPECTED_SHA}"
+          if [ "${ACTUAL_SHA}" != "${EXPECTED_SHA}" ]; then
+            echo "::error::HEAD (${ACTUAL_SHA}) не совпадает с github.event.pull_request.head.sha (${EXPECTED_SHA})"
+            exit 1
+          fi
+
+      - name: Setup mise
+        uses: jdx/mise-action@v5
+
+      - name: Install dependencies
+        run: |
+          cd backend && npm install
+          cd ../backend/spec && npm install
+          cd ../../frontend && npm install
+          cd ../e2e && npm install
+          cd ../e2e && npx playwright install --with-deps chromium
+
+      - name: Run E2E tests (Playwright)
+        env:
+          CI: 'true'
+        run: |
+          set -euo pipefail
+          cd e2e
+          # --trace on: trace включён на каждом прогоне (не только при retry),
+          # чтобы артефакт был полезен и при зелёном, и при красном результате.
+          npx playwright test --trace on
+
+      - name: Collect E2E artifacts
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p e2e-artifacts
+          # Playwright пишет test-results/ (trace, скриншоты, видео) внутрь e2e/.
+          if [ -d e2e/test-results ]; then
+            cp -r e2e/test-results e2e-artifacts/ || true
+          fi
+          # Фиксируем SHA, на котором гонялся E2E (совпадает с head.sha события).
+          git rev-parse HEAD > e2e-artifacts/head-sha.txt
+
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-${{ github.event.pull_request.head.sha }}
+          path: e2e-artifacts
+          retention-days: 14
+          # overwrite: при re-run того же workflow run артефакт с этим именем
+          # уже существует — без overwrite upload падает с 409 Conflict и
+          # зелёный прогон становится красным.
+          overwrite: true
+          if-no-files-found: warn
