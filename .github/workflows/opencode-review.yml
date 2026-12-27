@@ -39,7 +39,8 @@ jobs:
     # Допустимость запуска:
     #   - pull_request: автор — доверенный (OWNER/COLLABORATOR/MEMBER), не Bot,
     #     PR из head-ветки этого же репозитория;
-    #   - workflow_dispatch: запускает только владелец репозитория.
+    #   - workflow_dispatch: только владелец репозитория (github.actor == owner).
+    #     Иначе любой пользователь с write-доступом мог бы запустить job.
     if: >-
       (
         (
@@ -48,7 +49,7 @@ jobs:
           github.event.pull_request.head.repo.full_name == github.repository &&
           contains(fromJSON('["OWNER", "COLLABORATOR", "MEMBER"]'), github.event.pull_request.author_association)
         ) ||
-        (github.event_name == 'workflow_dispatch')
+        (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner)
       )
     runs-on: ubuntu-latest
     # Таймаут с запасом к лимиту агента (10 мин): workflow — 15 мин.
@@ -63,10 +64,22 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # inputs.pr_number передаётся через env, а не интерполяцией в run:
+          # прямая подстановка ${{ inputs.pr_number }} — shell-инъекция
+          # (вход вида '1"; some_command; "' ломает кавычки и выполняет
+          # произвольную команду на раннере с секретами).
+          PR_NUMBER_INPUT: ${{ inputs.pr_number }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            PR_NUMBER="${{ inputs.pr_number }}"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            PR_NUMBER="${PR_NUMBER_INPUT}"
+            # Жёсткая валидация: только цифры. Любой мусор — немедленный отказ,
+            # значение не попадает ни в gh, ни в shell-вызовы.
+            if ! printf '%s' "${PR_NUMBER}" | grep -qE '^[0-9]+$'; then
+              echo "pr_number не является числом: '${PR_NUMBER}'" >&2
+              exit 1
+            fi
           else
             PR_NUMBER="${{ github.event.pull_request.number }}"
           fi
@@ -147,10 +160,14 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           # GITHUB_TOKEN: комментарии ревьюера не перезапускают workflow
           # (события от GITHUB_TOKEN не триггерят on:).
+          # ВАЖНО: у workflow есть pull-requests: write, поэтому write-токен
+          # НЕ передаётся агенту — gh, который агент вызывает, получает
+          # read-only токен и физически не может менять PR.
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Ревьюеру запрещено всё, кроме чтения: правка файлов, вопросы,
           # подагенты, сеть, запись в PR. В shell разрешены только команды
-          # чтения (см. список в промпте); конвейеры | запрещены.
+          # чтения (см. список в промпте). Конвейеры | запрещены на уровне
+          # промпта; scanner OpenCode проверяет составные команды целиком.
           # gh api намеренно НЕ разрешён: с GITHUB_TOKEN (pull-requests: write)
           # он позволил бы агенту менять PR вопреки изоляции ревьюера.
           OPENCODE_CONFIG_CONTENT: >-

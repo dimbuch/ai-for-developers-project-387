@@ -108,9 +108,9 @@ mise run check
 
 Workflow [`.github/workflows/opencode-review.yml`](.github/workflows/opencode-review.yml) запускает агента OpenCode в роли ревьюера:
 
-- **Когда**: на `pull_request` (synchronize/labeled/reopened) от доверенных авторов (`OWNER`/`COLLABORATOR`/`MEMBER`) внутри своего репозитория, плюс ручной запуск через `workflow_dispatch`. События ботов исключены фильтром. `pull_request_target` не используется.
+- **Когда**: на `pull_request` (synchronize/labeled/reopened) от доверенных авторов (`OWNER`/`COLLABORATOR`/`MEMBER`) внутри своего репозитория, плюс ручной запуск через `workflow_dispatch` — только от владельца репозитория (`github.actor == github.repository_owner`), чтобы любой пользователь с write-доступом не мог запустить job. События ботов исключены фильтром. `pull_request_target` не используется.
 - **Что получает ревьюер**: содержимое `REVIEW.md` (критерии ревью), данные PR и diff, результаты CI на точном head.sha, ссылку на спецификацию/согласование из тела PR.
-- **Ограничения** (`OPENCODE_CONFIG_CONTENT`): правка файлов запрещена, вопросы и подагенты запрещены; в shell разрешены только команды чтения — `gh pr view`, `gh pr diff`, `gh pr checks`, `gh issue view`, `gh run view`, `git diff`, `git log`, `git show`, `git status`; конвейеры `|` запрещены. `gh api` ревьюеру запрещён намеренно: с `GITHUB_TOKEN` он позволил бы агенту менять PR вопреки изоляции.
+- **Ограничения** (`OPENCODE_CONFIG_CONTENT`): правка файлов запрещена, вопросы и подагенты запрещены; в shell разрешены только команды чтения — `gh pr view`, `gh pr diff`, `gh pr checks`, `gh issue view`, `gh run view`, `git diff`, `git log`, `git show`, `git status`. Составные команды (`;`, `&&`, `|`) scanner OpenCode проверяет целиком по allowlist: каждая часть должна проходить, иначе команда отклоняется. `gh api` ревьюеру запрещён намеренно: с `GITHUB_TOKEN` он позволил бы агенту менять PR вопреки изоляции.
 - **Результат**: вывод агента возвращается текстом и публикуется в PR отдельным шагом workflow (`Publish review comment`) — сам агент комментарий писать не может. Критерии и формат замечаний (файл, строка, условие ошибки, последствия) — в [`REVIEW.md`](REVIEW.md).
 - **Параллельность**: `concurrency` по номеру PR с `cancel-in-progress: true` — новая синхронизация отменяет устаревший запуск. Таймаут — 15 минут (запас к лимиту агента).
 

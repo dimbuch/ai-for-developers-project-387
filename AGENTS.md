@@ -101,15 +101,19 @@ inline-комментарии): каждая команда — один зап�
 ### Авторевью PR
 
 Workflow `opencode-review.yml` запускает агента-ревьюера на `pull_request`
-(synchronize/labeled/reopened) и по `workflow_dispatch`. Ревьюер читает
+(synchronize/labeled/reopened) от доверенных авторов (OWNER/COLLABORATOR/MEMBER)
+и по `workflow_dispatch` — только от владельца репозитория
+(`github.actor == github.repository_owner`). Ревьюер читает
 `REVIEW.md` (критерии ревью), diff PR и результаты CI на head.sha; вывод
 агента возвращается текстом и публикуется отдельным шагом workflow
 (`Publish review comment`) — сам агент комментарий в PR писать не может.
 Права ревьюера ограничены через `OPENCODE_CONFIG_CONTENT`: правка файлов
 и вопросы запрещены, в shell разрешены только команды чтения
 (`gh pr view/diff/checks`, `gh issue view`, `gh run view`,
-`git diff/log/show/status`), конвейеры `|` запрещены; `gh api` агенту
-запрещён (с `GITHUB_TOKEN` позволил бы менять PR вопреки изоляции).
+`git diff/log/show/status`). Составные команды (`;`, `&&`, `|`) scanner
+OpenCode проверяет целиком по allowlist — каждая часть должна проходить.
+`gh api` агенту запрещён (с `GITHUB_TOKEN` позволил бы менять PR вопреки
+изоляции).
 
 ### Шаблон PR
 
