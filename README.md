@@ -139,7 +139,7 @@ export RENDER_API_KEY=rnd_your_api_key_here
       "enabled": true,
       "oauth": false,
       "headers": {
-        "Authorization": "Bearer {file:C:/Users/dimbu/.config/opencode/RenderAPIKey.txt}"
+        "Authorization": "Bearer {file:~/.config/opencode/RenderAPIKey.txt}"
       }
     }
   }
