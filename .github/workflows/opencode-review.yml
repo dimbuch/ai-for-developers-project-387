@@ -4,9 +4,9 @@ name: OpenCode Review
 #
 # Триггеры:
 #   - pull_request (opened/synchronize/labeled/reopened/ready_for_review) —
-#     для доверенных авторов PR внутри своего репозитория; фильтр Bot
-#     исключает события ботов. ready_for_review покрывает PR, созданные
-#     как draft, затем переведённые в готовый к ревью;
+#     для доверенных авторов PR внутри своего репозитория. Также разрешён
+#     github-actions[bot] для PR этого же репозитория. ready_for_review
+#     покрывает PR, созданные как draft, затем переведённые в готовый к ревью;
 #   - workflow_dispatch — ручной запуск по номеру PR.
 #
 # Намеренно НЕ используется pull_request_target: код PR исполняется в изолированном
@@ -42,17 +42,22 @@ jobs:
       issues: read
       actions: read
     # Допустимость запуска:
-    #   - pull_request: автор — доверенный (OWNER/COLLABORATOR/MEMBER), не Bot,
-    #     PR из head-ветки этого же репозитория;
+    #   - pull_request: автор — доверенный (OWNER/COLLABORATOR/MEMBER) или
+    #     github-actions[bot], PR из head-ветки этого же репозитория;
     #   - workflow_dispatch: только владелец репозитория (github.actor == owner).
     #     Иначе любой пользователь с write-доступом мог бы запустить job.
     if: >-
       (
         (
           github.event_name == 'pull_request' &&
-          github.event.pull_request.user.type != 'Bot' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          contains(fromJSON('["OWNER", "COLLABORATOR", "MEMBER"]'), github.event.pull_request.author_association)
+          (
+            (
+              github.event.pull_request.user.type != 'Bot' &&
+              contains(fromJSON('["OWNER", "COLLABORATOR", "MEMBER"]'), github.event.pull_request.author_association)
+            ) ||
+            github.event.pull_request.user.login == 'github-actions[bot]'
+          ) &&
+          github.event.pull_request.head.repo.full_name == github.repository
         ) ||
         (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner)
       )

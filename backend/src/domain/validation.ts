@@ -16,6 +16,29 @@ export function isValidGuestName(name: unknown): name is string {
   return trimmed.length >= 1 && trimmed.length <= 100
 }
 
+export const MAX_BOOKING_TOPIC_LENGTH = 200
+
+export type BookingTopicResult =
+  | { valid: true; topic?: string }
+  | { valid: false }
+
+/**
+ * Разбор и валидация необязательной Темы разговора:
+ * отсутствие поля, null, пустая строка или строка из пробелов — тема не задана;
+ * строка обрезается по краям и должна быть не длиннее 200 символов;
+ * значение другого типа — ошибка валидации.
+ */
+export function parseBookingTopic(topic: unknown): BookingTopicResult {
+  if (topic === undefined || topic === null) return { valid: true }
+  if (typeof topic !== 'string') return { valid: false }
+
+  const trimmed = topic.trim()
+  if (trimmed.length === 0) return { valid: true }
+  if (trimmed.length > MAX_BOOKING_TOPIC_LENGTH) return { valid: false }
+
+  return { valid: true, topic: trimmed }
+}
+
 /** Валидация UUID */
 export function isValidUUID(id: unknown): id is string {
   if (typeof id !== 'string') return false

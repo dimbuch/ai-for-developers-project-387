@@ -110,7 +110,141 @@ describe('BookingPage', () => {
     fireEvent.click(firstSlot)
 
     expect(screen.getByLabelText('Ваше имя *')).toBeInTheDocument()
+    const topicInput = screen.getByLabelText('Тема разговора')
+    expect(topicInput).toBeInTheDocument()
+    expect(topicInput).not.toBeRequired()
     expect(screen.getByRole('button', { name: 'Записаться' })).toBeInTheDocument()
+  })
+
+  it('отправляет Тему разговора в обрезанном виде и показывает её на экране успеха', async () => {
+    await renderPageWithSlots()
+    mockBookingsCreate.mockResolvedValue({
+      data: {
+        id: 'b-2',
+        eventTypeId: EVENT_TYPE.id,
+        eventTypeName: EVENT_TYPE.name,
+        guestName: 'Иван Гость',
+        topic: 'Обсуждение запуска',
+        startsAt: SLOT_1.start,
+        endsAt: SLOT_1.end,
+        cancelToken: 'token-topic-1',
+        cancelled: false,
+        createdAt: '2026-12-26T12:00:00.000Z',
+      },
+      error: null,
+    } as never)
+
+    const [firstSlot] = screen.getAllByRole('button', { name: /—/ })
+    fireEvent.click(firstSlot)
+    fireEvent.change(screen.getByLabelText('Ваше имя *'), { target: { value: 'Иван Гость' } })
+    fireEvent.change(screen.getByLabelText('Тема разговора'), {
+      target: { value: '  Обсуждение запуска  ' },
+    })
+
+    submitBookingForm()
+
+    await waitFor(() => {
+      expect(mockBookingsCreate).toHaveBeenCalledWith({
+        body: {
+          eventTypeId: EVENT_TYPE.id,
+          guestName: 'Иван Гость',
+          topic: 'Обсуждение запуска',
+          startsAt: SLOT_1.start,
+        },
+      })
+    })
+
+    expect(await screen.findByTestId('booking-success-topic')).toHaveTextContent(
+      'Тема разговора: Обсуждение запуска',
+    )
+  })
+
+  it('не отправляет topic, если поле темы пустое или содержит только пробелы', async () => {
+    await renderPageWithSlots()
+    mockBookingsCreate.mockResolvedValue({
+      data: {
+        id: 'b-3',
+        eventTypeId: EVENT_TYPE.id,
+        eventTypeName: EVENT_TYPE.name,
+        guestName: 'Иван Гость',
+        startsAt: SLOT_1.start,
+        endsAt: SLOT_1.end,
+        cancelToken: 'token-topic-2',
+        cancelled: false,
+        createdAt: '2026-12-26T12:00:00.000Z',
+      },
+      error: null,
+    } as never)
+
+    const [firstSlot] = screen.getAllByRole('button', { name: /—/ })
+    fireEvent.click(firstSlot)
+    fireEvent.change(screen.getByLabelText('Ваше имя *'), { target: { value: 'Иван Гость' } })
+    fireEvent.change(screen.getByLabelText('Тема разговора'), { target: { value: '   ' } })
+
+    submitBookingForm()
+
+    await waitFor(() => {
+      expect(mockBookingsCreate).toHaveBeenCalledTimes(1)
+    })
+    const call = mockBookingsCreate.mock.calls[0][0]
+    expect(call?.body).not.toHaveProperty('topic')
+
+    expect(await screen.findByText('Вы записаны!')).toBeInTheDocument()
+    expect(screen.queryByTestId('booking-success-topic')).not.toBeInTheDocument()
+  })
+
+  it('показывает ошибку при теме длиннее 200 символов и не отправляет запрос', async () => {
+    await renderPageWithSlots()
+
+    const [firstSlot] = screen.getAllByRole('button', { name: /—/ })
+    fireEvent.click(firstSlot)
+    fireEvent.change(screen.getByLabelText('Ваше имя *'), { target: { value: 'Иван Гость' } })
+    fireEvent.change(screen.getByLabelText('Тема разговора'), {
+      target: { value: 'а'.repeat(201) },
+    })
+
+    submitBookingForm()
+
+    expect(
+      await screen.findByText('Тема разговора должна быть не длиннее 200 символов'),
+    ).toBeInTheDocument()
+    expect(mockBookingsCreate).not.toHaveBeenCalled()
+  })
+
+  it('очищает имя и тему после кнопки «Записаться ещё»', async () => {
+    await renderPageWithSlots()
+    mockBookingsCreate.mockResolvedValue({
+      data: {
+        id: 'b-4',
+        eventTypeId: EVENT_TYPE.id,
+        eventTypeName: EVENT_TYPE.name,
+        guestName: 'Иван Гость',
+        topic: 'Обсуждение запуска',
+        startsAt: SLOT_1.start,
+        endsAt: SLOT_1.end,
+        cancelToken: 'token-topic-3',
+        cancelled: false,
+        createdAt: '2026-12-26T12:00:00.000Z',
+      },
+      error: null,
+    } as never)
+
+    const [firstSlot] = screen.getAllByRole('button', { name: /—/ })
+    fireEvent.click(firstSlot)
+    fireEvent.change(screen.getByLabelText('Ваше имя *'), { target: { value: 'Иван Гость' } })
+    fireEvent.change(screen.getByLabelText('Тема разговора'), {
+      target: { value: 'Обсуждение запуска' },
+    })
+    submitBookingForm()
+
+    expect(await screen.findByText('Вы записаны!')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Записаться ещё' }))
+
+    const [nextSlot] = await screen.findAllByRole('button', { name: /—/ })
+    fireEvent.click(nextSlot)
+
+    expect(screen.getByLabelText('Ваше имя *')).toHaveValue('')
+    expect(screen.getByLabelText('Тема разговора')).toHaveValue('')
   })
 
   it('валидирует имя Гостя на клиенте и не отправляет запрос при пустом имени', async () => {
@@ -164,6 +298,8 @@ describe('BookingPage', () => {
     // Экран успеха с Токеном отмены
     expect(await screen.findByText('Вы записаны!')).toBeInTheDocument()
     expect(screen.getByTestId('cancel-token')).toHaveTextContent('token-abc-123')
+    // Без темы блок темы не отображается
+    expect(screen.queryByTestId('booking-success-topic')).not.toBeInTheDocument()
   })
 
   it('показывает понятное сообщение при конфликте 409 (Слот заняли)', async () => {

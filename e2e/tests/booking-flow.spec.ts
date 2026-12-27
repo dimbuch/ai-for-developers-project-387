@@ -27,6 +27,7 @@ test.describe('Сквозной сценарий бронирования', () =
     const stamp = Date.now()
     const eventTypeName = `E2E Знакомство ${stamp}`
     const guestName = `E2E Гость ${stamp}`
+    const topic = `E2E Тема разговора ${stamp}`
 
     // Шаг 0: сид через реальный API backend (без подмены ответов)
     const seedResponse = await request.post(`${BACKEND_URL}/api/event-types`, {
@@ -46,28 +47,31 @@ test.describe('Сквозной сценарий бронирования', () =
     // Первый свободный слот
     await page.getByTestId('slot-button').first().click()
 
-    // Имя гостя и отправка формы
+    // Имя гостя, Тема разговора и отправка формы
     await page.getByLabel('Ваше имя *').fill(guestName)
+    await page.getByLabel('Тема разговора').fill(`  ${topic}  `)
     await page.getByRole('button', { name: 'Записаться' }).click()
 
-    // Экран успеха: бронирование создано, показан токен отмены
+    // Экран успеха: бронирование создано, тема указана, показан токен отмены
     await expect(page.getByText('Вы записаны!')).toBeVisible()
+    await expect(page.getByTestId('booking-success-topic')).toContainText(topic)
     const firstToken = (await page.getByTestId('cancel-token').textContent())?.trim()
     expect(firstToken).toBeTruthy()
     expect(firstToken?.length).toBeGreaterThan(20)
 
-    // Шаг 2: владелец видит бронирование в списке /admin и отменяет его
+    // Шаг 2: владелец видит бронирование с темой в списке /admin и отменяет его
     await page.goto('/admin')
     const bookingItem = page
       .getByTestId('owner-booking-item')
       .filter({ hasText: guestName })
     await expect(bookingItem).toBeVisible()
+    await expect(bookingItem).toContainText(topic)
 
     await bookingItem.getByRole('button', { name: 'Отменить' }).click()
     // После отмены список перезагружен: бронирование исчезло
     await expect(bookingItem).toHaveCount(0)
 
-    // Шаг 3: гость создаёт второе бронирование (на другом слоте)
+    // Шаг 3: гость создаёт второе бронирование без темы (на другом слоте)
     await page.goto('/booking')
     await page
       .getByRole('button', { name: new RegExp(escapeRegExp(eventTypeName)) })
@@ -77,6 +81,8 @@ test.describe('Сквозной сценарий бронирования', () =
     await page.getByLabel('Ваше имя *').fill(guestName)
     await page.getByRole('button', { name: 'Записаться' }).click()
     await expect(page.getByText('Вы записаны!')).toBeVisible()
+    // Без темы блок темы на экране успеха не отображается
+    await expect(page.getByTestId('booking-success-topic')).toHaveCount(0)
     const secondToken = (await page.getByTestId('cancel-token').textContent())?.trim()
     expect(secondToken).toBeTruthy()
 

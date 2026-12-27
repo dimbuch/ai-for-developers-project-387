@@ -20,6 +20,7 @@ export interface Booking {
   id: string
   eventTypeId: string
   guestName: string
+  topic?: string
   startsAt: Date
   endsAt: Date
   cancelToken: string

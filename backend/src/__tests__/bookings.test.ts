@@ -65,6 +65,152 @@ describe('POST /api/bookings — создание Бронирования', () 
     expect(body).toHaveProperty('createdAt')
   })
 
+  it('сохраняет Тему разговора и возвращает её в обрезанном виде', async () => {
+    const eventType = await createEventType('Тема разговора', 30)
+
+    const response = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      payload: bookingPayload(eventType.id, { topic: '  Обсуждение запуска  ' }),
+    })
+
+    expect(response.statusCode).toBe(201)
+    const body = JSON.parse(response.body)
+    expect(body.topic).toBe('Обсуждение запуска')
+  })
+
+  it('принимает тему граничной длины 1 и 200 символов', async () => {
+    const eventType = await createEventType('Границы темы', 30)
+
+    const oneChar = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      payload: bookingPayload(eventType.id, { startsAt: slotStartISO(9), topic: 'а' }),
+    })
+    expect(oneChar.statusCode).toBe(201)
+    expect(JSON.parse(oneChar.body).topic).toBe('а')
+
+    const maxTopic = 'б'.repeat(200)
+    const max = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      payload: bookingPayload(eventType.id, { startsAt: slotStartISO(10), topic: maxTopic }),
+    })
+    expect(max.statusCode).toBe(201)
+    expect(JSON.parse(max.body).topic).toBe(maxTopic)
+  })
+
+  it('отклоняет тему длиннее 200 символов: 400 validation-error, Бронирование не создаётся, Слот свободен', async () => {
+    const eventType = await createEventType('Длинная тема', 30)
+
+    const response = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      payload: bookingPayload(eventType.id, { topic: 'а'.repeat(201) }),
+    })
+
+    expect(response.statusCode).toBe(400)
+    const body = JSON.parse(response.body)
+    expect(body.code).toBe('validation-error')
+    expect(body).toHaveProperty('message')
+
+    const list = await fastify.inject({ method: 'GET', url: '/api/bookings' })
+    expect(JSON.parse(list.body)).toEqual([])
+
+    // После ошибки валидации тот же Слот можно успешно забронировать
+    const retry = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      payload: bookingPayload(eventType.id, { topic: 'Корректная тема' }),
+    })
+    expect(retry.statusCode).toBe(201)
+    expect(JSON.parse(retry.body).topic).toBe('Корректная тема')
+  })
+
+  it('отклоняет тему нестрокового типа: 400 validation-error и Слот остаётся свободным', async () => {
+    const eventType = await createEventType('Нестроковая тема', 30)
+
+    for (const invalidTopic of [123, true, {}, ['тема']]) {
+      const response = await fastify.inject({
+        method: 'POST',
+        url: '/api/bookings',
+        payload: bookingPayload(eventType.id, { topic: invalidTopic }),
+      })
+      expect(response.statusCode).toBe(400)
+      expect(JSON.parse(response.body).code).toBe('validation-error')
+    }
+
+    const retry = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      payload: bookingPayload(eventType.id),
+    })
+    expect(retry.statusCode).toBe(201)
+    expect(JSON.parse(retry.body)).not.toHaveProperty('topic')
+  })
+
+  it('не возвращает поле topic при отсутствии, null, пустой или пробельной теме', async () => {
+    const eventType = await createEventType('Без темы', 30)
+    const variants: Array<Record<string, unknown>> = [
+      {},
+      { topic: null },
+      { topic: '' },
+      { topic: '   ' },
+    ]
+
+    for (let i = 0; i < variants.length; i++) {
+      const response = await fastify.inject({
+        method: 'POST',
+        url: '/api/bookings',
+        payload: bookingPayload(eventType.id, {
+          startsAt: slotStartISO(9 + i),
+          ...variants[i],
+        }),
+      })
+      expect(response.statusCode).toBe(201)
+      const body = JSON.parse(response.body)
+      expect(body).not.toHaveProperty('topic')
+    }
+  })
+
+  it('возвращает 409 slot-conflict, если первое Бронирование с темой занимает Слот', async () => {
+    const eventType = await createEventType('Занятая тема', 30)
+
+    const first = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      payload: bookingPayload(eventType.id, { topic: 'Первая тема' }),
+    })
+    expect(first.statusCode).toBe(201)
+
+    const second = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      payload: bookingPayload(eventType.id, { guestName: 'Другой Гость', topic: 'Вторая тема' }),
+    })
+    expect(second.statusCode).toBe(409)
+    expect(JSON.parse(second.body).code).toBe('slot-conflict')
+  })
+
+  it('отклоняет дату вне Окна записи независимо от корректной темы', async () => {
+    const eventType = await createEventType('Окно с темой', 30)
+    const future = new Date()
+    future.setDate(future.getDate() + 14)
+    const dateStr = future.toISOString().split('T')[0]
+
+    const response = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      payload: bookingPayload(eventType.id, {
+        startsAt: `${dateStr}T10:00:00.000Z`,
+        topic: 'Тема вне окна',
+      }),
+    })
+
+    expect(response.statusCode).toBe(400)
+    expect(JSON.parse(response.body).code).toBe('validation-error')
+  })
+
   it('возвращает 409 slot-conflict, если Слот занят', async () => {
     const eventType = await createEventType('Собеседование', 30)
 

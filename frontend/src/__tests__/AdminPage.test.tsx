@@ -32,6 +32,13 @@ const UPCOMING_BOOKING = {
   createdAt: '2026-12-26T12:00:00.000Z',
 }
 
+/** Предстоящее Бронирование с Темой разговора */
+const UPCOMING_BOOKING_WITH_TOPIC = {
+  ...UPCOMING_BOOKING,
+  id: 'b-topic-1',
+  topic: 'Обсуждение запуска',
+}
+
 describe('AdminPage', () => {
   beforeEach(() => {
     vi.resetAllMocks()
@@ -198,6 +205,55 @@ describe('AdminPage', () => {
     expect(screen.getByText('Знакомство')).toBeInTheDocument()
     expect(screen.getByText('Иван Гость')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Отменить' })).toBeInTheDocument()
+    // Без темы пустая подпись не выводится
+    expect(screen.queryByTestId('booking-topic')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Тема разговора/)).not.toBeInTheDocument()
+  })
+
+  it('отображает Тему разговора в элементе предстоящего Бронирования', async () => {
+    mockEventTypesList.mockResolvedValue({ data: [], error: null } as never)
+    mockOwnerBookingsList.mockResolvedValue({
+      data: [UPCOMING_BOOKING_WITH_TOPIC],
+      error: null,
+    } as never)
+
+    render(
+      <MemoryRouter>
+        <AdminPage />
+      </MemoryRouter>,
+    )
+
+    const item = await screen.findByTestId('owner-booking-item')
+    expect(item).toBeInTheDocument()
+    expect(screen.getByTestId('booking-topic')).toHaveTextContent(
+      'Тема разговора: Обсуждение запуска',
+    )
+    expect(screen.getByText('Знакомство')).toBeInTheDocument()
+    expect(screen.getByText('Иван Гость')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Отменить' })).toBeInTheDocument()
+  })
+
+  it('отменяет Бронирование с темой по кнопке', async () => {
+    mockEventTypesList.mockResolvedValue({ data: [], error: null } as never)
+    mockOwnerBookingsList.mockResolvedValue({
+      data: [UPCOMING_BOOKING_WITH_TOPIC],
+      error: null,
+    } as never)
+
+    render(
+      <MemoryRouter>
+        <AdminPage />
+      </MemoryRouter>,
+    )
+
+    const cancelButton = await screen.findByRole('button', { name: 'Отменить' })
+    fireEvent.click(cancelButton)
+
+    await waitFor(() => {
+      expect(mockOwnerBookingsCancel).toHaveBeenCalledWith({
+        path: { id: 'b-topic-1' },
+      })
+    })
   })
 
   it('показывает пустое состояние, когда предстоящих Бронирований нет', async () => {

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { fastify } from '../server.js'
-import { clearBookings } from '../repositories/bookings.js'
+import { addBooking, clearBookings } from '../repositories/bookings.js'
+import type { Booking } from '../domain/types.js'
 
 /** Создаёт Тип встречи через API */
 async function createEventType(name: string, durationMinutes = 30) {
@@ -26,7 +27,12 @@ function slotStartISO(hour: number, minute = 0): string {
 }
 
 /** Создаёт Бронирование через API */
-async function createBooking(eventTypeId: string, guestName: string, hour: number) {
+async function createBooking(
+  eventTypeId: string,
+  guestName: string,
+  hour: number,
+  topic?: string,
+) {
   const response = await fastify.inject({
     method: 'POST',
     url: '/api/bookings',
@@ -34,6 +40,7 @@ async function createBooking(eventTypeId: string, guestName: string, hour: numbe
       eventTypeId,
       guestName,
       startsAt: slotStartISO(hour),
+      ...(topic !== undefined ? { topic } : {}),
     },
   })
   expect(response.statusCode).toBe(201)
@@ -46,6 +53,7 @@ type OwnerBooking = {
   eventTypeId: string
   eventTypeName: string
   guestName: string
+  topic?: string
   startsAt: string
   endsAt: string
   cancelled: boolean
@@ -83,6 +91,51 @@ describe('GET /api/bookings — предстоящие Бронирования 
     expect(body[0].guestName).toBe('Иван Гость')
     expect(body[0].startsAt).toBe(slotStartISO(10))
     expect(body[0].cancelled).toBe(false)
+  })
+
+  it('возвращает topic для Бронирования с темой и не содержит поле topic без темы', async () => {
+    const eventType = await createEventType('Темы в списке')
+    await createBooking(eventType.id, 'Гость с темой', 10, '  Обсуждение запуска  ')
+    await createBooking(eventType.id, 'Гость без темы', 11)
+
+    const response = await fastify.inject({
+      method: 'GET',
+      url: '/api/bookings',
+    })
+
+    expect(response.statusCode).toBe(200)
+    const body = JSON.parse(response.body) as OwnerBooking[]
+    const withTopic = body.find(b => b.guestName === 'Гость с темой')
+    const withoutTopic = body.find(b => b.guestName === 'Гость без темы')
+    expect(withTopic?.topic).toBe('Обсуждение запуска')
+    expect(withoutTopic).toBeDefined()
+    expect(withoutTopic).not.toHaveProperty('topic')
+  })
+
+  it('корректно отдаёт старое Бронирование без поля topic', async () => {
+    const eventType = await createEventType('Старая бронь')
+    const oldBooking: Booking = {
+      id: '11111111-1111-4111-8111-111111111111',
+      eventTypeId: eventType.id,
+      guestName: 'Старый Гость',
+      startsAt: new Date(slotStartISO(10)),
+      endsAt: new Date(slotStartISO(10, 30)),
+      cancelToken: '22222222-2222-4222-8222-222222222222',
+      cancelled: false,
+      createdAt: new Date(),
+    }
+    addBooking(oldBooking)
+
+    const response = await fastify.inject({
+      method: 'GET',
+      url: '/api/bookings',
+    })
+
+    expect(response.statusCode).toBe(200)
+    const body = JSON.parse(response.body) as OwnerBooking[]
+    expect(body).toHaveLength(1)
+    expect(body[0].guestName).toBe('Старый Гость')
+    expect(body[0]).not.toHaveProperty('topic')
   })
 
   it('сортирует Бронирования по времени начала', async () => {

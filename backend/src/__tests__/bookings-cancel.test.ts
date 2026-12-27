@@ -26,7 +26,11 @@ function slotStartISO(hour: number, minute = 0): string {
 }
 
 /** Создаёт Бронирование через API и возвращает { id, cancelToken } */
-async function createBooking(eventTypeId: string, hour = 10): Promise<{ id: string; cancelToken: string }> {
+async function createBooking(
+  eventTypeId: string,
+  hour = 10,
+  topic?: string,
+): Promise<{ id: string; cancelToken: string }> {
   const response = await fastify.inject({
     method: 'POST',
     url: '/api/bookings',
@@ -34,6 +38,7 @@ async function createBooking(eventTypeId: string, hour = 10): Promise<{ id: stri
       eventTypeId,
       guestName: 'Иван Гость',
       startsAt: slotStartISO(hour),
+      ...(topic !== undefined ? { topic } : {}),
     },
   })
   expect(response.statusCode).toBe(201)
@@ -81,6 +86,35 @@ describe('Отмена Бронирования', () => {
       expect(body.code).toBe('validation-error')
     })
 
+    it('отмена по Токену работает для Бронирования с темой и освобождает Слот', async () => {
+      const eventType = await createEventType('Тип с темой отмены', 30)
+      const { cancelToken } = await createBooking(eventType.id, 10, 'Обсуждение запуска')
+
+      const cancel = await fastify.inject({
+        method: 'DELETE',
+        url: `/api/bookings/${cancelToken}`,
+      })
+      expect(cancel.statusCode).toBe(204)
+
+      const slots = await fastify.inject({
+        method: 'GET',
+        url: `/api/slots?eventTypeId=${eventType.id}&date=${tomorrowDate()}`,
+      })
+      const slotsBody = JSON.parse(slots.body) as Array<{ start: string }>
+      expect(slotsBody.some(slot => slot.start === slotStartISO(10))).toBe(true)
+
+      const rebook = await fastify.inject({
+        method: 'POST',
+        url: '/api/bookings',
+        payload: {
+          eventTypeId: eventType.id,
+          guestName: 'Новый Гость',
+          startsAt: slotStartISO(10),
+        },
+      })
+      expect(rebook.statusCode).toBe(201)
+    })
+
     it('возвращает 404 при повторной отмене', async () => {
       const eventType = await createEventType()
       const { cancelToken } = await createBooking(eventType.id)
@@ -121,6 +155,20 @@ describe('Отмена Бронирования', () => {
       expect(response.statusCode).toBe(404)
       const body = JSON.parse(response.body)
       expect(body.code).toBe('not-found')
+    })
+
+    it('отмена Владельцем работает для Бронирования с темой независимо от наличия темы', async () => {
+      const eventType = await createEventType('Тип с темой владельца', 30)
+      const { id } = await createBooking(eventType.id, 10, 'Обсуждение запуска')
+
+      const cancel = await fastify.inject({
+        method: 'DELETE',
+        url: `/api/bookings/${id}`,
+      })
+      expect(cancel.statusCode).toBe(204)
+
+      const list = await fastify.inject({ method: 'GET', url: '/api/bookings' })
+      expect(JSON.parse(list.body)).toEqual([])
     })
 
     it('возвращает 404 при повторной отмене по id', async () => {

@@ -3,7 +3,9 @@ import {
   isValidDuration,
   isValidGuestName,
   isValidUUID,
-  isValidBookingWindow
+  isValidBookingWindow,
+  parseBookingTopic,
+  MAX_BOOKING_TOPIC_LENGTH
 } from '../domain/validation.js'
 
 describe('Валидация', () => {
@@ -46,6 +48,45 @@ describe('Валидация', () => {
     it('должна отклонить нечисловые значения', () => {
       expect(isValidGuestName(123)).toBe(false)
       expect(isValidGuestName(null)).toBe(false)
+    })
+  })
+
+  describe('валидация темы разговора', () => {
+    it('трактует отсутствие, null, пустую строку и пробелы как отсутствие темы', () => {
+      expect(parseBookingTopic(undefined)).toEqual({ valid: true })
+      expect(parseBookingTopic(null)).toEqual({ valid: true })
+      expect(parseBookingTopic('')).toEqual({ valid: true })
+      expect(parseBookingTopic('   \t\n  ')).toEqual({ valid: true })
+    })
+
+    it('принимает строку от 1 до 200 символов и обрезает пробелы по краям', () => {
+      expect(parseBookingTopic('а')).toEqual({ valid: true, topic: 'а' })
+      expect(parseBookingTopic('  Обсуждение запуска  ')).toEqual({
+        valid: true,
+        topic: 'Обсуждение запуска',
+      })
+      expect(parseBookingTopic('а'.repeat(MAX_BOOKING_TOPIC_LENGTH))).toEqual({
+        valid: true,
+        topic: 'а'.repeat(MAX_BOOKING_TOPIC_LENGTH),
+      })
+      expect(parseBookingTopic(`  ${'а'.repeat(MAX_BOOKING_TOPIC_LENGTH)}  `)).toEqual({
+        valid: true,
+        topic: 'а'.repeat(MAX_BOOKING_TOPIC_LENGTH),
+      })
+    })
+
+    it('отклоняет тему длиннее 200 символов после обрезки пробелов', () => {
+      expect(parseBookingTopic('а'.repeat(MAX_BOOKING_TOPIC_LENGTH + 1))).toEqual({ valid: false })
+      expect(parseBookingTopic(`  ${'а'.repeat(MAX_BOOKING_TOPIC_LENGTH + 1)}  `)).toEqual({
+        valid: false,
+      })
+    })
+
+    it('отклоняет значение нестрокового типа', () => {
+      expect(parseBookingTopic(123)).toEqual({ valid: false })
+      expect(parseBookingTopic(true)).toEqual({ valid: false })
+      expect(parseBookingTopic({})).toEqual({ valid: false })
+      expect(parseBookingTopic(['тема'])).toEqual({ valid: false })
     })
   })
 

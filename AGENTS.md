@@ -138,8 +138,10 @@ job-level таймаут отменял бы job целиком, и шаг от�
 
 Workflow `opencode-review.yml` запускает агента-ревьюера на `pull_request`
 (opened/synchronize/labeled/reopened/ready_for_review) от доверенных авторов
-(OWNER/COLLABORATOR/MEMBER) и по `workflow_dispatch` — только от владельца
-репозитория (`github.actor == github.repository_owner`). Workflow разделён на
+(OWNER/COLLABORATOR/MEMBER), а также от `github-actions[bot]` (автоматические
+PR этого же репозитория — PR, созданные агентом OpenCode); по
+`workflow_dispatch` — только от владельца репозитория
+(`github.actor == github.repository_owner`). Workflow разделён на
 две job: `review` (read-only, формирует текст ревью) и `publish` (только
 `pull-requests: write`, публикует готовый комментарий) — write-доступа к PR
 у агента-ревьюера нет вовсе, изоляция на уровне токена. Ревьюер читает
