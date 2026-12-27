@@ -73,14 +73,15 @@ jobs:
             exit 0
           fi
 
-          # Команды /oc и /opencode на PR считаются по Двум эндпоинтам:
+          # Команды /oc и /opencode на PR считаются по ДВУМ эндпоинтам:
           # - issues/<n>/comments — обычные комментарии к PR;
           # - pulls/<n>/comments — inline-комментарии к diff PR.
           # Страницы пагинации склеиваются в JSONL и считаются одним jq -s:
           # gh не поддерживает --slurp вместе с --jq/--template.
           # Считаются только команды владельца (не Bot и автор == OWNER
           # репозитория): чужие /oc job не запускают и счётчик не увеличивают.
-          # Считаем все такие команды: даже упавший или отменённый запуск
+          # Считаем все такие команды, включая текущую (она уже опубликована
+          # на момент обработки события): даже упавший или отменённый запуск
           # оставил команду и поэтому увеличивает счётчик.
           CMD_COUNT=$(
             {
@@ -93,11 +94,46 @@ jobs:
 
           echo "Команд /oc на PR: ${CMD_COUNT} (лимит ${MAX_PR_RUNS})"
 
-          if [ "${CMD_COUNT}" -gt "${MAX_PR_RUNS}" ]; then
+          # Лимит проверяется по ПОРЯДКОВОМУ НОМЕРУ текущей команды, а не по
+          # общему числу команд: команда N исполняется, только если N <= лимита.
+          # При общем числе 4+ быстрых команд старый вариант (CMD_COUNT -gt
+          # MAX) блокировал бы и допустимые запуски. Текущая команда — самая
+          # свежая среди команд владельца (id у комментариев монотонно растёт);
+          # её id берём из github.event.comment.id: у issue_comment — обычный
+          # комментарий к PR, у pull_request_review_comment — inline-комментарий
+          # к diff (у обоих эквивалентных payload'ов поле comment.id одинаково).
+          CURRENT_ID=${{ github.event.comment.id }}
+
+          # Порядок команд определяется id (монотонно растёт): id всех команд
+          # владельца сортируются, находится позиция id текущей команды.
+          CMD_SEQ=$(
+            {
+              gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100"
+              gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100"
+            } | jq -s \
+              --arg owner "${OWNER_LOGIN}" \
+              --argjson current_id "${CURRENT_ID}" \
+              '[.[][] | select((.user.type != "Bot") and (.user.login == $owner) and ((.body | startswith("/oc")) or (.body | startswith("/opencode")))) | .id]
+               | sort | index($current_id) as $i
+               | if $i == null then 0 else ($i + 1) end'
+          )
+
+          # Фолбэк: если id текущей команды не найден (команда удалена/перемещена),
+          # сравниваем общее число команд с лимитом.
+          if [ "${CMD_SEQ}" -eq 0 ]; then
+            CMD_SEQ="${CMD_COUNT}"
+          fi
+
+          echo "Порядковый номер текущей команды: ${CMD_SEQ} (лимит ${MAX_PR_RUNS})"
+
+          if [ "${CMD_SEQ}" -gt "${MAX_PR_RUNS}" ]; then
             echo "exceeded=true" >> "$GITHUB_OUTPUT"
           else
             echo "exceeded=false" >> "$GITHUB_OUTPUT"
           fi
+
+          # Счётчик записан: текущая команда — запуск №N. Если N > лимита,
+          # job не вызывает модель (Report limit exceeded публикует комментарий).
 
       # При исчерпании лимита: комментарий с причиной и статусом «нужен человек»,
       # затем job завершается БЕЗ вызова модели.
@@ -249,18 +285,22 @@ jobs:
             exit 0
           fi
 
-          # Классификация по conclusion job'а и логу.
+          # Классификация по conclusion job'а и логу. Таймаут проверяется
+          # независимо от conclusion: job, упавший по timeout-minutes, имеет
+          # conclusion cancelled/failure, а не success.
           REASON="infra"
           DETAIL="Job завершился нештатно (${JOB_CONCLUSION})."
 
           case "${JOB_CONCLUSION}" in
             success)
-              REASON="success"
-              DETAIL="Агент завершил работу штатно."
+              # Успех — не «причина остановки»: отчёт публикуется только
+              # при ошибках/отменах (см. вывод в конце шага).
+              REASON=""
+              DETAIL=""
               ;;
             cancelled)
               REASON="cancelled"
-              DETAIL="Запуск отменён (вытеснен новым комментарием или вручную)."
+              DETAIL="Запуск отменён вручную (cancel-in-progress: false — новые комментарии не отменяют запущенный job)."
               ;;
             failure)
               REASON="agent_failed"
@@ -268,13 +308,20 @@ jobs:
               ;;
           esac
 
-          # Таймаут: в логе есть явный признак таймаута — классифицируем как timeout.
-          if [ "${JOB_CONCLUSION}" = "failure" ]; then
+          # Таймаут: явный признак в логе (Script timed out / exceeded timeout)
+          # классифицируем как timeout вне зависимости от conclusion.
+          if [ -n "${REASON}" ] || [ "${JOB_CONCLUSION}" != "success" ]; then
             LOG_TAIL=$(gh run view "${{ github.run_id }}" --log-failed 2>/dev/null | tail -c 8000 || true)
             if printf '%s' "${LOG_TAIL}" | grep -qiE 'timeout|timed out|exceeded timeout|Script timed out'; then
               REASON="timeout"
               DETAIL="Запуск упёрся в таймаут (15 минут)."
             fi
+          fi
+
+          # Успешный запуск — отчёт не публикуется (success не является
+          # причиной остановки; комментарий-«успех» только шумит в PR).
+          if [ -z "${REASON}" ]; then
+            exit 0
           fi
 
           # Для issue_comment на PR head.sha события недоступен — берём HEAD

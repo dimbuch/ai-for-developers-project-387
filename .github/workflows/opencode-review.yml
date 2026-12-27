@@ -21,6 +21,12 @@ on:
 
 permissions:
   contents: read
+  # pull-requests: write — шаги workflow публикуют комментарий авторевью
+  # и читают метаданные/diff PR (gh pr view/diff). Сам агент-ревьюер
+  # write-доступа не имеет: gh api ему запрещён (см. OPENCODE_CONFIG_CONTENT).
+  pull-requests: write
+  # checks: read — результаты CI на head.sha (check-runs) для ревьюера.
+  checks: read
   actions: read
 
 # Одна задача на PR: новая синхронизация отменяет устаревший запуск.
@@ -125,8 +131,10 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           # Результаты CI на точном head.sha: check-runs этого коммита.
+          # Требует checks: read (в permissions). Ошибку не проглатываем —
+          # ревьюер должен получить реальные результаты CI, а не пустоту.
           gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" \
-            --jq '.check_runs[] | {name, status, conclusion}' > ci-checks.json || true
+            --jq '.check_runs[] | {name, status, conclusion}' > ci-checks.json
           {
             echo "ci_status<<GH_EOF"
             cat ci-checks.json
