@@ -36,6 +36,13 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Configure git for agent commits
+        run: |
+          git config user.name "opencode-agent"
+          git config user.email "opencode-agent@users.noreply.github.com"
+        env:
+          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+
       - name: Install OpenCode CLI and skills
         run: |
           npm install --global @opencode/cli@2.5.1
@@ -45,6 +52,7 @@ jobs:
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
           OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"question","resource":"*","effect":"deny"}]}'
           COMMENT_BODY: ${{ github.event.comment.body }}
           REPO: ${{ github.repository }}
