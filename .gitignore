@@ -52,3 +52,7 @@ e2e/.last-run.json
 
 # mise
 .mise/
+
+# Lighthouse CI (локальные прогоны lhci; в CI отчёты живут в /tmp/lhci-report
+# и уходят артефактом — в репозиторий не попадают)
+.lighthouseci/

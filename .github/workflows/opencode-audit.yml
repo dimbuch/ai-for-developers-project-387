@@ -1,0 +1,163 @@
+# Lighthouse-аудит: Lighthouse + OpenCode
+#
+# Собирает Lighthouse-отчёт по APP_URL (или берёт готовый sample-отчёт),
+# загружает его как артефакт и передаёт агенту OpenCode, который анализирует
+# категории и создаёт issues по найденным проблемам.
+#
+# Отчёты НИКОГДА не коммитятся в репозиторий — только артефакт.
+
+name: Lighthouse Audit
+
+on:
+  schedule:
+    # Ежедневно в 06:17 по Europe/Moscow (03:17 UTC).
+    # GitHub Actions не поддерживает таймзоны в cron — время всегда UTC;
+    # в Москве (UTC+3, без DST) это 06:17.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      sample_report:
+        description: 'Путь к готовому JSON-отчёту (для теста без реального запуска Lighthouse)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: opencode-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+
+      - name: Install tools
+        run: |
+          npm install -g @opencode/cli@2.5.1
+          npm install -g @lhci/cli@0.18.0
+
+      - name: Collect Lighthouse report
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          SAMPLE_REPORT: ${{ inputs.sample_report }}
+          REPORT_DIR: /tmp/lhci-report
+        run: |
+          set -euo pipefail
+          mkdir -p "$REPORT_DIR"
+
+          if [ -n "$SAMPLE_REPORT" ]; then
+            echo "Режим теста: копирую sample-отчёт $SAMPLE_REPORT"
+            cp "$SAMPLE_REPORT" "$REPORT_DIR/lighthouse-report.json"
+          else
+            if [ -z "$APP_URL" ]; then
+              echo "Ошибка: не задана переменная APP_URL (Settings → Variables → Actions)."
+              echo "Либо укажи готовый отчёт через workflow-параметр sample_report."
+              exit 1
+            fi
+            echo "Собираю Lighthouse-отчёт по $APP_URL"
+            # lhci collect пишет отчёты в .lighthouseci/lhr-*.json (outputDir у него нет —
+            # он существует только у upload с target=filesystem), затем перекладываем
+            lhci collect \
+              --url="$APP_URL" \
+              --numberOfRuns=1 \
+              --chromePath=/usr/bin/google-chrome-stable
+            found=$(find .lighthouseci -maxdepth 1 -name 'lhr-*.json' | head -n 1)
+            if [ -z "$found" ]; then
+              echo "Lighthouse не сохранил отчёт"
+              exit 1
+            fi
+            cp "$found" "$REPORT_DIR/lighthouse-report.json"
+          fi
+
+          echo "REPORT_PATH=$REPORT_DIR/lighthouse-report.json" >> "$GITHUB_ENV"
+
+      - name: Upload Lighthouse report
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-report
+          path: /tmp/lhci-report/lighthouse-report.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Analyze report and create issues
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP_URL: ${{ vars.APP_URL }}
+          REPORT_PATH: ${{ env.REPORT_PATH }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          IS_SAMPLE_REPORT: ${{ inputs.sample_report != '' && 'true' || 'false' }}
+        run: |
+          # Переменные в промпте намеренно НЕ раскрываются (heredoc с кавычками):
+          # агент читает из окружения $REPORT_PATH, $APP_URL, $RUN_URL, $IS_SAMPLE_REPORT
+          # и сам подставляет их в команды. Отступы внутри heredoc значимы,
+          # поэтому текст промпта начинается с колонки 1.
+          PROMPT=$(cat <<'EOF'
+          Ты — агент анализа Lighthouse-отчётов. Выполни шаги по порядку.
+
+          ## Контекст
+          - Отчёт Lighthouse: файл "$REPORT_PATH" (JSON-формат, структура Lighthouse Result).
+          - URL приложения: "$APP_URL"
+          - Запуск workflow: "$RUN_URL"
+          - Тестовый отчёт: "$IS_SAMPLE_REPORT" ("true" — отчёт загружен вручную как sample_report, не реальный замер; в этом случае ВСЕ создаваемые issue ДОЛЖНЫ содержать метку training и явную пометку в теле, что это учебный тестовый отчёт).
+          - Репозиторий: учебный проект (React + Fastify), issue-tracker — GitHub Issues этого репозитория.
+
+          ## Шаг 1. Сводка в GITHUB_STEP_SUMMARY
+          Прочитай "$REPORT_PATH". Для каждой из категорий performance, accessibility, seo, best-practices:
+          возьми числовой score из categories (0..1), переведи в проценты (score * 100), и перечисли худшие аудиты
+          (audits[id] с lowest score / binary fail), укажи title и краткую суть проблемы.
+          Запиши сводку в файл "$GITHUB_STEP_SUMMARY" в Markdown-формате:
+          - заголовок вида "## 📊 Lighthouse-аудит: <APP_URL>"
+          - таблица с категориями и процентами
+          - список конкретных проблем с ссылками на разделы документации Lighthouse
+          Файл "$GITHUB_STEP_SUMMARY" уже может существовать — не перезаписывай его целиком, а ДОПОЛНИ содержимое (append, >>).
+
+          ## Шаг 2. Подготовка меток
+          Перед созданием issues убедись, что нужные метки существуют, и создай отсутствующие:
+          gh label create "needs-triage" --color "FBCA04" --description "Нужен первичный разбор" --force >/dev/null 2>&1 || true
+          Если IS_SAMPLE_REPORT=true — то же для "training":
+          gh label create "training" --color "C2E0C6" --description "Учебный тестовый отчёт" --force >/dev/null 2>&1 || true
+
+          ## Шаг 3. Поиск дубликатов
+          Перед созданием каждой issue выполни:
+          gh issue list --search "<ключевые слова проблемы>" --state open --json number,title,labels
+          Если находится открытая issue, описывающая ТО ЖЕ САМОЕ (тот же аудит/селектор/страница) —
+          НЕ создавай новую, пропусти.
+
+          ## Шаг 4. Создание issues
+          Для каждой значимой проблемы, по которой нет дубликата, создай issue:
+          gh issue create \
+            --title "<краткий заголовок: категория — суть проблемы>" \
+            --body "<описание проблемы, затронутые элементы, метрика, ссылка на отчёт (RUN_URL), краткая рекомендация по исправлению>" \
+            --label "needs-triage"
+          Если IS_SAMPLE_REPORT=true — добавь также метку "training" и укажи в теле:
+          "⚠️ Это учебный тестовый отчёт (sample_report), issue создан автоматически для демонстрации."
+          Не создавай более 10 issues за один запуск — если проблем больше, создай issues для 10 самых критичных,
+          остальные перечисли в сводке GITHUB_STEP_SUMMARY с пометкой "пропущено (лимит)".
+
+          ## Ограничения
+          - Не изменяй файлы репозитория и не делай коммитов.
+          - Не запускай Lighthouse повторно.
+          - Не читай секреты и не выводи их в вывод.
+          EOF
+          )
+
+          opencode run \
+            --standalone \
+            --auto \
+            --archived \
+            --model opencode/deepseek-v4.1-flash-free \
+            "$PROMPT"

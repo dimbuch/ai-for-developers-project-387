@@ -1,0 +1,272 @@
+{
+  "lighthouseVersion": "13.9.1",
+  "requestedUrl": "https://ai-for-developers-project-386-0253.onrender.com/",
+  "mainDocumentUrl": "https://ai-for-developers-project-386-0253.onrender.com/",
+  "finalDisplayedUrl": "https://ai-for-developers-project-386-0253.onrender.com/",
+  "finalUrl": "https://ai-for-developers-project-386-0253.onrender.com/",
+  "fetchTime": "2026-12-28T00:20:00.000Z",
+  "gatherMode": "navigation",
+  "runWarnings": [],
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+  "environment": {
+    "networkUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36",
+    "hostUserAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+    "benchmarkIndex": 2419
+  },
+  "configSettings": {
+    "output": ["json"],
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "screenEmulation": {
+      "mobile": true,
+      "width": 412,
+      "height": 823,
+      "deviceScaleFactor": 1.75,
+      "disabled": false
+    }
+  },
+  "audits": {
+    "first-contentful-paint": {
+      "id": "first-contentful-paint",
+      "title": "First Contentful Paint",
+      "description": "First Contentful Paint marks the time at which the first text or image is painted. [Learn how to improve the first contentful paint timing](https://web.dev/first-contentful-paint/).",
+      "score": 0.11,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 4820,
+      "numericUnit": "millisecond",
+      "displayValue": "4.8 s"
+    },
+    "largest-contentful-paint": {
+      "id": "largest-contentful-paint",
+      "title": "Largest Contentful Paint",
+      "description": "Largest Contentful Paint marks the time at which the largest text or image is painted. [Learn how to improve the largest contentful paint timing](https://web.dev/largest-contentful-paint/).",
+      "score": 0.05,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 9150,
+      "numericUnit": "millisecond",
+      "displayValue": "9.2 s"
+    },
+    "speed-index": {
+      "id": "speed-index",
+      "title": "Speed Index",
+      "description": "Speed Index shows how quickly the contents of a page are visibly populated. [Learn more about the Speed Index metric](https://web.dev/speed-index/).",
+      "score": 0.08,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 8340,
+      "numericUnit": "millisecond",
+      "displayValue": "8.3 s"
+    },
+    "total-blocking-time": {
+      "id": "total-blocking-time",
+      "title": "Total Blocking Time",
+      "description": "Sum of all time periods between FCP and Time to Interactive, when task length exceeded 50ms, expressed in milliseconds. [Learn how to reduce the Total Blocking Time](https://web.dev/tbt/).",
+      "score": 0.09,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 1240,
+      "numericUnit": "millisecond",
+      "displayValue": "1.2 s"
+    },
+    "cumulative-layout-shift": {
+      "id": "cumulative-layout-shift",
+      "title": "Cumulative Layout Shift",
+      "description": "Cumulative Layout Shift measures the movement of visible elements within the viewport. [Learn how to improve your CLS score](https://web.dev/cls/).",
+      "score": 0.25,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 0.21,
+      "numericUnit": "unitless",
+      "displayValue": "0.21"
+    },
+    "interactive": {
+      "id": "interactive",
+      "title": "Time to Interactive",
+      "description": "Time to Interactive is the amount of time it takes for the page to become fully interactive. [Learn more about the Time to Interactive metric](https://web.dev/interactive/).",
+      "score": 0.04,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 11700,
+      "numericUnit": "millisecond",
+      "displayValue": "11.7 s"
+    },
+    "color-contrast": {
+      "id": "color-contrast",
+      "title": "Background and foreground colors do not have a sufficient contrast ratio",
+      "description": "Low-contrast text is difficult or impossible for many users to read. [Learn how to provide sufficient color contrast](https://web.dev/color-contrast/).",
+      "score": null,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond",
+      "details": {
+        "type": "table",
+        "headings": [
+          { "key": "position", "valueType": "text", "label": "Failing Elements" }
+        ],
+        "items": [
+          {
+            "position": "1",
+            "node": {
+              "type": "node",
+              "lhId": "1-0-A",
+              "path": "1,HTML,1,BODY,1,MAIN,1,SECTION,1,DIV,0,A",
+              "selector": "a.btn-secondary",
+              "snippet": "<a href=\"#\">Подробнее</a>",
+              "explanation": "Fix any of the following:\n  Element has insufficient color contrast of 2.1 (foreground color: #b3b3b3, background color: #ffffff, font size: 12.0pt, font weight: normal). Expected contrast ratio of 4.5:1"
+            }
+          }
+        ]
+      }
+    },
+    "image-alt": {
+      "id": "image-alt",
+      "title": "Image elements do not have [alt] attributes",
+      "description": "Informative elements should aim for short, descriptive alternate text. Decorative elements can be ignored with an empty alt attribute. [Learn more about the [alt] attribute](https://web.dev/image-alt/).",
+      "score": null,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond",
+      "details": {
+        "type": "table",
+        "headings": [
+          { "key": "position", "valueType": "text", "label": "Failing Elements" }
+        ],
+        "items": [
+          {
+            "position": "1",
+            "node": {
+              "type": "node",
+              "lhId": "1-1-IMG",
+              "path": "1,HTML,1,BODY,1,MAIN,1,SECTION,0,IMG",
+              "selector": "img.hero-image",
+              "snippet": "<img src=\"hero.jpg\">",
+              "explanation": "The image element does not have an [alt] attribute"
+            }
+          }
+        ]
+      }
+    },
+    "meta-description": {
+      "id": "meta-description",
+      "title": "Document does not have a meta description",
+      "description": "Meta descriptions may be included in search results to concisely summarize page content. [Learn more about the meta description](https://web.dev/meta-description/).",
+      "score": null,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "document-title": {
+      "id": "document-title",
+      "title": "Document has no <title> element",
+      "description": "Titles aren't used in keyboard navigation, but they are used by screen readers, search engines, and when the page is added to bookmarks as a reference label. [Learn more about the document title](https://web.dev/document-title/).",
+      "score": 1,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "http-status-code": {
+      "id": "http-status-code",
+      "title": "Preparing the page for navigation failed with HTTP status 503",
+      "description": "Lighthouse  was not able to navigate to the page, or the server returned an HTTP error code. ",
+      "score": null,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "is-crawlable": {
+      "id": "is-crawlable",
+      "title": "Page is blocked from indexing",
+      "description": "Search engines are unable to include your pages in search results if they don't have permission to crawl them. [Learn more about crawler directives](https://web.dev/is-crawable/).",
+      "score": null,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond",
+      "details": {
+        "type": "table",
+        "headings": [
+          { "key": "source", "valueType": "text", "label": "Source" },
+          { "key": "content", "valueType": "code", "label": "Blocking directive source" }
+        ],
+        "items": [
+          {
+            "source": "Meta Tag",
+            "content": "user-agent: *\nnoindex"
+          }
+        ]
+      }
+    },
+    "uses-long-cache-ttl": {
+      "id": "uses-long-cache-ttl",
+      "title": "Serve static assets with an efficient cache policy",
+      "description": "A long cache lifetime can speed up repeat visits to your page. [Learn how to reduce your unused JavaScript](https://web.dev/uses-long-cache-ttl/).",
+      "score": 0.5,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "unsized-images": {
+      "id": "unsized-images",
+      "title": "Image elements do not have explicit width and height",
+      "description": "Set an explicit width and height on image elements to reduce layout shifts and improve CLS. [Learn how to set an explicit width and height](https://web.dev/unsized-images/).",
+      "score": null,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "deprecations": {
+      "id": "deprecations",
+      "title": "Uses deprecated APIs",
+      "description": "Deprecated APIs will eventually be removed from the browser. [Learn more about deprecated APIs](https://web.dev/deprecations/).",
+      "score": null,
+      "scoreDisplayMode": "informative",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    }
+  },
+  "categories": {
+    "performance": {
+      "title": "Performance",
+      "supportedModes": ["navigation", "timespan", "snapshot"],
+      "auditRefs": [
+        { "id": "first-contentful-paint", "weight": 10, "group": "metrics", "acronym": "FCP" },
+        { "id": "largest-contentful-paint", "weight": 25, "group": "metrics", "acronym": "LCP" },
+        { "id": "total-blocking-time", "weight": 30, "group": "metrics", "acronym": "TBT" },
+        { "id": "cumulative-layout-shift", "weight": 25, "group": "metrics", "acronym": "CLS" },
+        { "id": "speed-index", "weight": 10, "group": "metrics", "acronym": "SI" }
+      ],
+      "score": 0.14
+    },
+    "accessibility": {
+      "title": "Accessibility",
+      "description": "These checks highlight opportunities to [improve the accessibility of your web app](https://web.dev/accessibility/).",
+      "supportedModes": ["navigation", "snapshot"],
+      "auditRefs": [
+        { "id": "color-contrast", "weight": 10, "group": "a11y-color-contrast" },
+        { "id": "image-alt", "weight": 10, "group": "a11y-names-and-labels" },
+        { "id": "unsized-images", "weight": 0, "group": "a11y-best-practices" }
+      ],
+      "score": 0.58
+    },
+    "best-practices": {
+      "title": "Best Practices",
+      "supportedModes": ["navigation", "timespan", "snapshot"],
+      "auditRefs": [
+        { "id": "is-crawlable", "weight": 0, "group": "best-practices-seo-crawl" },
+        { "id": "deprecations", "weight": 0, "group": "best-practices-general" }
+      ],
+      "score": 0.33
+    },
+    "seo": {
+      "title": "SEO",
+      "description": "These checks ensure that your page is following basic search engine optimization advice.",
+      "supportedModes": ["navigation", "snapshot"],
+      "auditRefs": [
+        { "id": "meta-description", "weight": 10, "group": "seo-content" },
+        { "id": "document-title", "weight": 10, "group": "seo-content" },
+        { "id": "is-crawlable", "weight": 10, "group": "seo-crawl" },
+        { "id": "http-status-code", "weight": 0, "group": "seo-crawl" }
+      ],
+      "score": 0.4
+    }
+  },
+  "timing": {
+    "total": 8500
+  },
+  "i18n": { "rendererFormattedStrings": {} }
+}
