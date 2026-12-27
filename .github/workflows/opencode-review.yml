@@ -174,14 +174,15 @@ jobs:
           # по тому же synchronize, и без ожидания ревьюер видел бы in_progress
           # вместо реальных conclusions. Таймаут ожидания — 5 минут, чтобы не
           # зависнуть навсегда при зависших check-runs.
+          # ВАЖНО: gh api --jq выводит JSONL (каждая строка — отдельный объект),
+          # поэтому для разбора в jq нужен --slurp (собирает строки в массив).
           WAIT_SECS=0
           WAIT_MAX=300
           while true; do
             gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" \
-              --jq '.check_runs[] | {name, status, conclusion}' > ci-checks.json
-            DONE=$(jq '.check_runs
-                      | map(select(.name == "check" or .name == "e2e"))
-                      | all(.status != "in_progress" and .status != "queued" and .status != "waiting")' ci-checks.json)
+              --jq '.check_runs[] | {name, status, conclusion}' > ci-checks.jsonl
+            DONE=$(jq -s 'map(select(.name == "check" or .name == "e2e"))
+                      | all(.status != "in_progress" and .status != "queued" and .status != "waiting")' ci-checks.jsonl)
             if [ "${DONE}" = "true" ]; then
               break
             fi
@@ -194,7 +195,7 @@ jobs:
           done
           {
             echo "ci_status<<${DELIM}"
-            cat ci-checks.json
+            cat ci-checks.jsonl
             echo "${DELIM}"
           } >> "$GITHUB_OUTPUT"
 
