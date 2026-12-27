@@ -226,10 +226,8 @@ jobs:
           # одном head.sha могут сосуществовать check-runs от push-события (e2e
           # там skipped) и от PR-события (e2e completed). Поэтому условие —
           # НЕ all() по всем записям (иначе skip-запись от push вечное false),
-          # а существование корректной записи каждого check/e2e:
-          #   - есть ли завершённый check с conclusion != skipped;
-          #   - есть ли завершённый e2e с conclusion != skipped.
-          # Пустой список, только push-прогон и in_progress дадут false → ждём.
+          # а существование корректной записи каждого check/e2e И отсутствие
+          # активных (status != "completed") проверок на этом SHA.
           WAIT_SECS=0
           WAIT_MAX=300
           while true; do
@@ -238,6 +236,7 @@ jobs:
             DONE=$(jq -s '
               (map(select(.name == "check" and .status == "completed" and .conclusion != "skipped")) | length > 0)
               and (map(select(.name == "e2e" and .status == "completed" and .conclusion != "skipped")) | length > 0)
+              and (map(select(.status != "completed")) | length == 0)
             ' ci-checks.jsonl)
             if [ "${DONE}" = "true" ]; then
               break
@@ -288,13 +287,13 @@ jobs:
           # дополняются политиками ревью ниже.
           # JSON строго однострочный: folded-блок (>-) сохраняет переносы
           # строк, а jq не парсит многострочный JSON (parse error).
-          OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"edit","resource":"*","effect":"deny"},{"action":"question","resource":"*","effect":"deny"},{"action":"subagent","resource":"*","effect":"deny"},{"action":"webfetch","resource":"*","effect":"deny"},{"action":"websearch","resource":"*","effect":"deny"},{"action":"shell","resource":"*","effect":"deny"},{"action":"shell","resource":"gh pr view *","effect":"allow"},{"action":"shell","resource":"gh pr diff *","effect":"allow"},{"action":"shell","resource":"gh pr checks *","effect":"allow"},{"action":"shell","resource":"gh issue view *","effect":"allow"},{"action":"shell","resource":"gh run view *","effect":"allow"},{"action":"shell","resource":"git diff *","effect":"allow"},{"action":"shell","resource":"git log *","effect":"allow"},{"action":"shell","resource":"git show *","effect":"allow"},{"action":"shell","resource":"git status *","effect":"allow"}]}'
+          OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"edit","resource":"*","effect":"deny"},{"action":"question","resource":"*","effect":"deny"},{"action":"subagent","resource":"*","effect":"deny"},{"action":"webfetch","resource":"*","effect":"deny"},{"action":"websearch","resource":"*","effect":"deny"},{"action":"shell","resource":"*","effect":"deny"},{"action":"shell","resource":"gh pr view *","effect":"allow"},{"action":"shell","resource":"gh pr diff *","effect":"allow"},{"action":"shell","resource":"gh pr checks *","effect":"allow"},{"action":"shell","resource":"gh issue view *","effect":"allow"},{"action":"shell","resource":"gh run view *","effect":"allow"},{"action":"shell","resource":"git diff *","effect":"allow"},{"action":"shell","resource":"git diff --no-index*","effect":"deny"},{"action":"shell","resource":"git diff --output*","effect":"deny"},{"action":"shell","resource":"git log *","effect":"allow"},{"action":"shell","resource":"git show *","effect":"allow"},{"action":"shell","resource":"git status *","effect":"allow"}]}'
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
-          PR_VIEW: ${{ steps.context.outputs.pr_view }}
-          PR_DIFF: ${{ steps.context.outputs.pr_diff }}
-          REVIEW_MD: ${{ steps.context.outputs.review_md }}
-          CI_STATUS: ${{ steps.context.outputs.ci_status }}
+          PR_VIEW_FILE: pr-view.json
+          PR_DIFF_FILE: pr.diff
+          REVIEW_MD_FILE: review-md.txt
+          CI_STATUS_FILE: ci-checks.jsonl
           BASE_CONFIG_CONTENT: ${{ steps.context.outputs.base_config_content }}
         run: |
           set -euo pipefail
@@ -318,6 +317,13 @@ jobs:
           BASE_POLICY=$(printf '%s' "${BASE_CONFIG_CONTENT}" | jq -c '.permissions // []')
           MERGED_CONFIG=$(printf '%s' "${OPENCODE_CONFIG_CONTENT}" | jq -c --argjson base "${BASE_POLICY}" '.permissions += $base')
           export OPENCODE_CONFIG_CONTENT="${MERGED_CONFIG}"
+
+          # Читаем данные PR из файлов, созданных на шаге context (обход E2BIG
+          # при передаче больших текстов через env: — см. замечание 2 ревью).
+          PR_VIEW=$(cat "${PR_VIEW_FILE}")
+          PR_DIFF=$(cat "${PR_DIFF_FILE}")
+          REVIEW_MD=$(cat "${REVIEW_MD_FILE}")
+          CI_STATUS=$(cat "${CI_STATUS_FILE}")
 
           PROMPT="Ты — агент OpenCode, выполняющий авторевью pull request'а в репозитории ${{ github.repository }}.
 
