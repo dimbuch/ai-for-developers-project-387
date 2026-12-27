@@ -3,15 +3,17 @@ name: OpenCode Review
 # Авторевью pull request'ов агентом OpenCode.
 #
 # Триггеры:
-#   - pull_request (synchronize/labeled/reopened) — для доверенных авторов PR
-#     внутри своего репозитория; фильтр Bot исключает события ботов;
+#   - pull_request (opened/synchronize/labeled/reopened/ready_for_review) —
+#     для доверенных авторов PR внутри своего репозитория; фильтр Bot
+#     исключает события ботов. ready_for_review покрывает PR, созданные
+#     как draft, затем переведённые в готовый к ревью;
 #   - workflow_dispatch — ручной запуск по номеру PR.
 #
 # Намеренно НЕ используется pull_request_target: код PR исполняется в изолированном
 # раннере на head-коммите и не получает доступа к секретам базового репозитория.
 on:
   pull_request:
-    types: [synchronize, labeled, reopened]
+    types: [opened, synchronize, labeled, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -19,15 +21,8 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
-  # pull-requests: write — шаги workflow публикуют комментарий авторевью
-  # и читают метаданные/diff PR (gh pr view/diff). Сам агент-ревьюер
-  # write-доступа не имеет: gh api ему запрещён (см. OPENCODE_CONFIG_CONTENT).
-  pull-requests: write
-  # checks: read — результаты CI на head.sha (check-runs) для ревьюера.
-  checks: read
-  actions: read
+permissions: {}
+
 
 # Одна задача на PR: новая синхронизация отменяет устаревший запуск.
 concurrency:
@@ -36,6 +31,16 @@ concurrency:
 
 jobs:
   review:
+    # Job ревью: формирует текст ревью и передаёт его в output.
+    # Минимальные права — write-доступа к PR нет вовсе, поэтому агент-ревьюер
+    # (даже при обходе allowlist) физически не может менять PR: токен,
+    # который он видит через GH_TOKEN, read-only.
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      issues: read
+      actions: read
     # Допустимость запуска:
     #   - pull_request: автор — доверенный (OWNER/COLLABORATOR/MEMBER), не Bot,
     #     PR из head-ветки этого же репозитория;
@@ -121,55 +126,94 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          BASE_SHA: ${{ steps.pr.outputs.base_sha }}
         run: |
           set -euo pipefail
+
+          # Уникальный heredoc-разделитель для GITHUB_OUTPUT: фиксированный
+          # GH_EOF мог совпасть со строкой в теле PR/diff и оборвать value.
+          DELIM="ghadelimiter_$(uuidgen)"
 
           # Данные PR: заголовок, тело (ссылки на issue/спецификацию/согласование),
           # ветки, коммиты.
           gh pr view "${PR_NUMBER}" --repo "${REPO}" \
             --json title,body,headRefName,baseRefName,author,commits > pr-view.json
           {
-            echo "pr_view<<GH_EOF"
+            echo "pr_view<<${DELIM}"
             cat pr-view.json
-            echo "GH_EOF"
+            echo "${DELIM}"
           } >> "$GITHUB_OUTPUT"
 
           # Diff PR против base-ветки: git diff head..base-результат не нужен —
           # берём каноничный diff из API (тот же, что видит ревьюер в UI).
           gh pr diff "${PR_NUMBER}" --repo "${REPO}" --color never > pr.diff
           {
-            echo "pr_diff<<GH_EOF"
+            echo "pr_diff<<${DELIM}"
             cat pr.diff
-            echo "GH_EOF"
+            echo "${DELIM}"
           } >> "$GITHUB_OUTPUT"
 
-          # Результаты CI на точном head.sha: check-runs этого коммита.
-          # Требует checks: read (в permissions). Ошибку не проглатываем —
-          # ревьюер должен получить реальные результаты CI, а не пустоту.
-          gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" \
-            --jq '.check_runs[] | {name, status, conclusion}' > ci-checks.json
+          # Критерии ревью читаем из BASE-коммита, а не из head: иначе PR мог бы
+          # изменить/ослабить REVIEW.md в своём же diff'е и заставить агента
+          # ревьюить себя по подменённым правилам. Фолбэк на head-версию —
+          # только если REVIEW.md ещё не существует в base (новый файл).
+          if git cat-file -e "${BASE_SHA}:REVIEW.md" 2>/dev/null; then
+            git show "${BASE_SHA}:REVIEW.md" > review-md.txt
+          else
+            echo "REVIEW.md не найден в base — используем head-версию."
+            cp REVIEW.md review-md.txt
+          fi
           {
-            echo "ci_status<<GH_EOF"
-            cat ci-checks.json
-            echo "GH_EOF"
+            echo "review_md<<${DELIM}"
+            cat review-md.txt
+            echo "${DELIM}"
           } >> "$GITHUB_OUTPUT"
+
+          # Результаты CI на точном head.sha. Опрашиваем check-runs до завершения
+          # актуальных check/e2e: job review запускается параллельно с check.yml
+          # по тому же synchronize, и без ожидания ревьюер видел бы in_progress
+          # вместо реальных conclusions. Таймаут ожидания — 5 минут, чтобы не
+          # зависнуть навсегда при зависших check-runs.
+          WAIT_SECS=0
+          WAIT_MAX=300
+          while true; do
+            gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" \
+              --jq '.check_runs[] | {name, status, conclusion}' > ci-checks.json
+            DONE=$(jq '.check_runs
+                      | map(select(.name == "check" or .name == "e2e"))
+                      | all(.status != "in_progress" and .status != "queued" and .status != "waiting")' ci-checks.json)
+            if [ "${DONE}" = "true" ]; then
+              break
+            fi
+            if [ "${WAIT_SECS}" -ge "${WAIT_MAX}" ]; then
+              echo "Ожидание CI истекло (${WAIT_MAX}s) — продолжаем с текущими check-runs."
+              break
+            fi
+            sleep 10
+            WAIT_SECS=$((WAIT_SECS + 10))
+          done
+          {
+            echo "ci_status<<${DELIM}"
+            cat ci-checks.json
+            echo "${DELIM}"
+          } >> "$GITHUB_OUTPUT"
+
 
       - name: Run OpenCode review
         id: review
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          # GITHUB_TOKEN: комментарии ревьюера не перезапускают workflow
-          # (события от GITHUB_TOKEN не триггерят on:).
-          # ВАЖНО: у workflow есть pull-requests: write, поэтому write-токен
-          # НЕ передаётся агенту — gh, который агент вызывает, получает
-          # read-only токен и физически не может менять PR.
+          # GITHUB_TOKEN: у job review права pull-requests: read, поэтому
+          # write-токен агенту не передаётся — gh, который он вызывает,
+          # физически не может менять PR (изоляция на уровне токена, а не
+          # только allowlist).
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Ревьюеру запрещено всё, кроме чтения: правка файлов, вопросы,
           # подагенты, сеть, запись в PR. В shell разрешены только команды
-          # чтения (см. список в промпте). Конвейеры | запрещены на уровне
-          # промпта; scanner OpenCode проверяет составные команды целиком.
-          # gh api намеренно НЕ разрешён: с GITHUB_TOKEN (pull-requests: write)
-          # он позволил бы агенту менять PR вопреки изоляции ревьюера.
+          # чтения (см. список в промпте). Составные команды (;, &&, |)
+          # scanner OpenCode проверяет целиком по allowlist.
+          # gh api намеренно НЕ разрешён: даже с read-токеном он дал бы
+          # агенту доступ к произвольным эндпоинтам.
           OPENCODE_CONFIG_CONTENT: >-
             {"permissions":[
               {"action":"edit","resource":"*","effect":"deny"},
@@ -192,11 +236,15 @@ jobs:
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           PR_VIEW: ${{ steps.context.outputs.pr_view }}
           PR_DIFF: ${{ steps.context.outputs.pr_diff }}
+          REVIEW_MD: ${{ steps.context.outputs.review_md }}
           CI_STATUS: ${{ steps.context.outputs.ci_status }}
         run: |
           set -euo pipefail
 
-          REVIEW_MD=$(cat REVIEW.md)
+          # Критерии ревью уже подготовлены в шаге context из base-коммита
+          # (см. Collect review context) — здесь читаем их из output, а не из
+          # REVIEW.md head-коммита, чтобы PR не мог подменить правила своего
+          # ревью.
 
           PROMPT="Ты — агент OpenCode, выполняющий авторевью pull request'а в репозитории ${{ github.repository }}.
 
@@ -253,17 +301,36 @@ jobs:
             --model opencode/deepseek-v4.1-flash-free \
             "$(cat review-prompt.txt)" | tee review-output.txt
 
-      # Публикация результата ревью отдельным шагом: у workflow есть
-      # pull-requests: write, а агент — нет (изоляция ревьюера).
+          # Текст ревью в output для отдельного job публикации.
+          {
+            echo "review_body<<ghadelimiter_review"
+            cat review-output.txt
+            echo "ghadelimiter_review"
+          } >> "$GITHUB_OUTPUT"
+
+  # Job публикации: единственное место с pull-requests: write. Запускается
+  # только если review job успешно отработал (агент сгенерировал текст).
+  # Сам ревьюер write-доступа не имеет — изоляция на уровне токена.
+  publish:
+    needs: review
+    if: always() && needs.review.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
       - name: Publish review comment
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          REVIEW_BODY: ${{ needs.review.outputs.review_body }}
         run: |
           set -euo pipefail
-          if [ ! -s review-output.txt ]; then
+          if [ -z "${REVIEW_BODY}" ]; then
             echo "Пустой вывод агента — комментарий не публикуется."
             exit 0
           fi
+          printf '%s' "${REVIEW_BODY}" > review-output.txt
           gh pr comment "${PR_NUMBER}" --repo "${{ github.repository }}" \
             --body-file review-output.txt
+

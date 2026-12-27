@@ -121,10 +121,14 @@ jobs:
                | if $i == null then 0 else ($i + 1) end'
           )
 
-          # Фолбэк: если id текущей команды не найден (команда удалена/перемещена),
-          # сравниваем общее число команд с лимитом.
+          # Если id текущей команды не найден в истории (команда удалена или
+          # отредактирована до обработки) — считаем лимит исчерпанным, а не
+          # откатываемся на общее число команд. Иначе владелец мог бы обход
+          # лимита: отправить команду, удалить её и снова получить запуск.
           if [ "${CMD_SEQ}" -eq 0 ]; then
-            CMD_SEQ="${CMD_COUNT}"
+            echo "id текущей команды не найден в истории — лимит считается исчерпанным."
+            echo "exceeded=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
 
           echo "Порядковый номер текущей команды: ${CMD_SEQ} (лимит ${MAX_PR_RUNS})"
@@ -199,6 +203,7 @@ jobs:
           npx --yes skills@latest add mattpocock/skills --skill '*' --agent opencode --global --yes
 
       - name: Run OpenCode
+        id: run_opencode
         if: steps.limit.outputs.exceeded != 'true'
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
@@ -261,10 +266,14 @@ jobs:
             "$PROMPT"
 
       # ─── Классификация причин остановки/ошибки (отчёт для PR) ───────────────
-      # timeout — job упёрся в таймаут (15 мин);
-      # infra — сбой инфраструктуры/шагов (не код агента);
-      # agent_failed — агент отработал, но завершился с ошибкой.
+      # timeout — шаг агента упёрся в timeout-minutes (outcome cancelled);
+      # infra — сбой любого предшествующего шага (checkout, setup-node, CLI,
+      # лимит) или падение не-агентского шага;
+      # agent_failed — упал именно шаг запуска OpenCode (steps.run_opencode.outcome).
       # Отчёт не публикуется при limit_exhausted (об этом уже сказал лимит-шаг).
+      # ВАЖНО: лог текущего ещё не завершённого run не читаем (gh run view
+      # --log-failed пуст до завершения и не имеет git-контекста при падении
+      # checkout). Таймаут определяем по outcome шага агента.
       - name: Report stop reason
         if: >-
           always() &&
@@ -279,6 +288,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           JOB_CONCLUSION: ${{ job.status }}
+          AGENT_OUTCOME: ${{ steps.run_opencode.outcome }}
         run: |
           set -uo pipefail
 
@@ -288,43 +298,26 @@ jobs:
             exit 0
           fi
 
-          # Классификация по conclusion job'а и логу. Таймаут проверяется
-          # независимо от conclusion: job, упавший по timeout-minutes, имеет
-          # conclusion cancelled/failure, а не success.
-          REASON="infra"
-          DETAIL="Job завершился нештатно (${JOB_CONCLUSION})."
-
-          case "${JOB_CONCLUSION}" in
-            success)
-              # Успех — не «причина остановки»: отчёт публикуется только
-              # при ошибках/отменах (см. вывод в конце шага).
-              REASON=""
-              DETAIL=""
-              ;;
-            cancelled)
-              REASON="cancelled"
-              DETAIL="Запуск отменён вручную (cancel-in-progress: false — новые комментарии не отменяют запущенный job)."
-              ;;
-            failure)
-              REASON="agent_failed"
-              DETAIL="Шаги job'а завершились с ошибкой — проверь лог запуска."
-              ;;
-          esac
-
-          # Таймаут: явный признак в логе (Script timed out / exceeded timeout)
-          # классифицируем как timeout вне зависимости от conclusion.
-          if [ -n "${REASON}" ] || [ "${JOB_CONCLUSION}" != "success" ]; then
-            LOG_TAIL=$(gh run view "${{ github.run_id }}" --log-failed 2>/dev/null | tail -c 8000 || true)
-            if printf '%s' "${LOG_TAIL}" | grep -qiE 'timeout|timed out|exceeded timeout|Script timed out'; then
-              REASON="timeout"
-              DETAIL="Запуск упёрся в таймаут (15 минут)."
-            fi
+          # Успех — не «причина остановки»: отчёт публикуется только
+          # при ошибках/отменах.
+          if [ "${JOB_CONCLUSION}" = "success" ]; then
+            exit 0
           fi
 
-          # Успешный запуск — отчёт не публикуется (success не является
-          # причиной остановки; комментарий-«успех» только шумит в PR).
-          if [ -z "${REASON}" ]; then
-            exit 0
+          # Классификация по outcome шага агента и conclusion job'а.
+          # timeout: шаг агента упёрся в timeout-minutes — outcome cancelled.
+          # agent_failed: упал именно шаг запуска OpenCode (outcome failure).
+          # infra: всё остальное (падение checkout/setup-node/CLI/лимит —
+          # агентский шаг при этом не выполнялся, outcome пустой/skipped).
+          REASON="infra"
+          DETAIL="Сбой инфраструктуры/шагов — проверь лог запуска."
+
+          if [ "${AGENT_OUTCOME}" = "cancelled" ]; then
+            REASON="timeout"
+            DETAIL="Запуск упёрся в таймаут (15 минут)."
+          elif [ "${AGENT_OUTCOME}" = "failure" ]; then
+            REASON="agent_failed"
+            DETAIL="Шаг запуска OpenCode завершился с ошибкой — проверь лог запуска."
           fi
 
           # Для issue_comment на PR head.sha события недоступен — берём HEAD
@@ -344,3 +337,4 @@ jobs:
             "- Причина остановки: \`${REASON}\`")
 
           gh pr comment "${PR_NUMBER}" --repo "${{ github.repository }}" --body "${BODY}" || true
+
