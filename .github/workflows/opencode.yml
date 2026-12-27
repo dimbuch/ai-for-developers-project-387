@@ -34,7 +34,13 @@ jobs:
     # как timeout), а отмена job целиком лишает шаг отчёта if: always()
     # возможности выполниться.
     timeout-minutes: 40
-    # Одна задача на issue/PR: новые комментарии не запускают параллельные копии
+    # Одна задача на issue/PR: concurrency с cancel-in-progress: false удерживает
+    # 1 активный и 1 ожидающий запуск на группу (issue/PR). При burst-серии 4+
+    # команд промежуточные pending-запуски отменяются платформой GitHub Actions,
+    # поэтому не все 3 запуска выполнятся сразу. Лимит в 3 запуска (см. Check PR
+    # run limit) защищает от превышения бюджета по PR — счётчик учитывает все
+    # команды владельца и bot-отчёты, чтобы удаление старых комментариев не
+    # сбрасывало квоту.
     concurrency:
       group: opencode-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: false
@@ -143,6 +149,15 @@ jobs:
           # limit_exhausted. Проверка общего числа блокировала бы ВСЕ запуски
           # сразу (каждый job видел бы N > 3).
           #
+          # Защита от удаления предыдущих команд: чтобы удаление или
+          # редактирование ранней команды /oc не уменьшало seq и не позволяло
+          # обойти лимит, учитываются также все уже опубликованные ботом
+          # ответы/отчёты OpenCode в этом PR. Их агент или пользователь
+          # случайно не затрёт, а если предыдущая команда была удалена после
+          # запуска, факт её запуска остаётся в истории. Эффективный счётчик —
+          # максимум из (число сохранившихся команд владельца до текущей,
+          # число ответов/отчётов бота в PR) + 1.
+          #
           # Если текущей команды нет среди подходящих (seq = -1: удалена или
           # отредактирована до обработки так, что перестала быть командой) —
           # запуск запрещён: защита от обхода (иначе правка 4-й команды в
@@ -163,16 +178,25 @@ jobs:
             } | jq -sc \
               --arg owner "${OWNER_LOGIN}" \
               --argjson current_id "${CURRENT_ID}" \
-              '[.[][] | select((.user.type != "Bot") and (.user.login == $owner) and (.body | ascii_downcase | test("\\A/(oc|opencode)( |\\z)")))]
-               | sort_by(.created_at, .id) as $cmds
-               | ($cmds | to_entries | map(select(.value.id == $current_id))) as $found
-               | {seq: (if ($found | length) == 0 then -1 else ($found[0].key + 1) end), total: ($cmds | length)}'
+              '
+                # Команды владельца
+                [.[][] | select((.user.type != "Bot") and (.user.login == $owner) and (.body | ascii_downcase | test("\\A/(oc|opencode)( |\\z)")))]
+                | sort_by(.created_at, .id) as $cmds
+                | ($cmds | to_entries | map(select(.value.id == $current_id))) as $found
+                | ($cmds | length) as $cmd_count
+                | ($found | if length == 0 then -1 else .[0].key + 1 end) as $cmd_seq
+                # Ответы/отчёты бота OpenCode (заголовки ответов и остановок)
+                | ([.[][] | select((.user.type == "Bot") and (.body | test("^\\*\\*OpenCode:|^\\*\\*\\[limit_exhausted\\]|^\\*\\*\\[fork_pr\\]")))] | length) as $bot_reports
+                # Эффективный seq: максимум из seq команды и числа bot-отчётов + 1
+                | {seq: ([$cmd_seq, ($bot_reports + 1)] | max), total: $cmd_count, bot_reports: $bot_reports}
+              '
           )
 
           CMD_SEQ=$(printf '%s' "${LIMIT_JSON}" | jq -r '.seq')
           CMD_COUNT=$(printf '%s' "${LIMIT_JSON}" | jq -r '.total')
+          BOT_REPORTS=$(printf '%s' "${LIMIT_JSON}" | jq -r '.bot_reports')
 
-          echo "Команд владельца на PR: ${CMD_COUNT}, номер текущей: ${CMD_SEQ} (лимит ${MAX_PR_RUNS})"
+          echo "Команд владельца на PR: ${CMD_COUNT}, номер текущей: ${CMD_SEQ}, bot-отчётов: ${BOT_REPORTS} (лимит ${MAX_PR_RUNS})"
 
           if [ "${CMD_SEQ}" -eq -1 ]; then
             echo "Команды с id ${CURRENT_ID} нет среди команд владельца — удалена/отредактирована до обработки, запуск запрещён."

@@ -236,7 +236,7 @@ jobs:
             DONE=$(jq -s '
               (map(select(.name == "check" and .status == "completed" and .conclusion != "skipped")) | length > 0)
               and (map(select(.name == "e2e" and .status == "completed" and .conclusion != "skipped")) | length > 0)
-              and (map(select(.status != "completed")) | length == 0)
+              and (map(select((.name == "check" or .name == "e2e") and .status != "completed")) | length == 0)
             ' ci-checks.jsonl)
             if [ "${DONE}" = "true" ]; then
               break
