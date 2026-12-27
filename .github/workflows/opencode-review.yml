@@ -367,12 +367,21 @@ jobs:
           # Промпт в файл, чтобы многострочный текст не терялся при передаче.
           printf '%s' "${PROMPT}" > review-prompt.txt
 
+          # Промпт передаётся через stdin, а не аргументом командной строки:
+          # diff PR + контекст (~100 КБ) укладываются в ОДИН argv-элемент, а
+          # одиночный аргумент на Linux ограничен MAX_ARG_STRLEN = 128 КБ
+          # (1 page) — exec падал с E2BIG («Argument list too long»,
+          # exit code 126, run 52155091206), хотя суммарный объём argv+envp
+          # укладывался в общий лимит. opencode run v2.5.1 при отсутствии
+          # позиционных аргументов читает промпт из stdin (readStdin в
+          # packages/cli/src/run/run.ts), поэтому redirect < файла обходит
+          # лимит argv для любого размера diff'а.
           opencode run \
             --standalone \
             --auto \
             --archived \
             --model opencode/deepseek-v4.1-flash-free \
-            "$(cat review-prompt.txt)" | tee review-output.txt
+            < review-prompt.txt | tee review-output.txt
 
           # Текст ревью в output для отдельного job публикации.
           # Разделитель — уникальный (uuidgen), как и в шаге context: фиксированный
