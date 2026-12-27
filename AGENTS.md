@@ -92,14 +92,22 @@ runs для per-PR подсчёта непригодна), а не PAT аген�
 исчерпании лимита job публикует комментарий `limit_exhausted` с последним SHA,
 ссылкой на лог и статусом «нужен человек», затем завершается без вызова модели.
 Если id текущей команды не найден в истории (команда удалена/отредактирована
-до обработки — проверка `FUTURE_CMD_COUNT`) — лимит считается исчерпанным,
+до обработки — проверка `CURRENT_CMD_FOUND`) — лимит считается исчерпанным,
 чтобы исключить обход.
+
+Команда к PR исполняется на ветке/коммите PR: для `issue_comment` checkout по
+умолчанию даёт дефолтную ветку, поэтому workflow берёт актуальные ветку и
+head-коммит PR через `gh pr view` с явным `--repo` и переключается на них до
+запуска агента (`Checkout PR branch`).
 
 Причины остановки/ошибки job'а классифицируются для отчёта:
 - `timeout` — шаг агента упёрся в `timeout-minutes` (outcome cancelled);
-- `infra` — сбой любого предшествующего шага (checkout, setup-node, CLI, лимит);
+- `infra` — сбой любого предшествующего шага (checkout, setup-node, CLI, лимит, checkout PR-ветки);
 - `agent_failed` — упал именно шаг запуска OpenCode (`steps.run_opencode.outcome == 'failure'`).
 Лог текущего ещё не завершённого run не читается; таймаут определяется по outcome шага агента.
+`timeout-minutes` задан на шаге агента (`Run OpenCode`) с `continue-on-error: true`,
+а не на всём job: job-level таймаут отменял бы job целиком, и шаг отчёта
+`Report stop reason` с `if: always()` не выполнялся бы.
 
 ### Агент OpenCode
 
@@ -118,7 +126,12 @@ Workflow `opencode-review.yml` запускает агента-ревьюера 
 ревью), diff PR и результаты CI на head.sha (ожидание появления **обоих**
 check/e2e в `completed` с `conclusion != skipped` — от PR-прогона, поллинг
 check-runs, чтобы видеть реальные conclusions, а не `in_progress`/`skipped`
-от push-прогона). Права
+от push-прогона). Ревьюер стартует с `OPENCODE_DISABLE_PROJECT_CONFIG=1` и
+`OPENCODE_DISABLE_CLAUDE_CODE_PROMPT=1`: head-дерево не должно диктовать
+агенту инструкции и конфигурацию — иначе PR мог бы подменить правила ревью
+через собственный `AGENTS.md`/`CLAUDE.md`. Конфигурация агента берётся из
+base-коммита (`opencode.json`) и дополняется политиками ревью через
+`OPENCODE_CONFIG_CONTENT`. Права
 ревьюера ограничены через `OPENCODE_CONFIG_CONTENT`: правка файлов
 и вопросы запрещены, в shell разрешены только команды чтения
 (`gh pr view/diff/checks`, `gh issue view`, `gh run view`,
