@@ -13,7 +13,9 @@ jobs:
     # пробел. В if GitHub Actions нет test() и оператора | — только встроенные
     # функции (startsWith, ==), поэтому точность даёт связка startsWith
     # (команда с хвостовым пробелом) и == (одиночная команда): /octopus не
-    # проходит ни то, ни другое.
+    # проходит ни то, ни другое. Строки в выражениях GitHub Actions
+    # нечувствительны к регистру — /OC тоже запускает job, поэтому jq-regex
+    # счётчика лимита регистронезависим (ascii_downcase), иначе лимит обходится.
     if: >-
       github.event.comment.user.type != 'Bot' &&
       (startsWith(github.event.comment.body, '/opencode ') ||
@@ -90,9 +92,16 @@ jobs:
           # gh не поддерживает --slurp вместе с --jq/--template.
           # Считаются только команды владельца (не Bot и автор == OWNER
           # репозитория): чужие /oc job не запускают и счётчик не увеличивают.
-          # Команда определяется ТОЧНО: ^/(oc|opencode)(\s|$) — после команды
-          # конец строки или пробел. startswith("/oc") ловил бы и /octopus —
-          # ложный запуск/ложный счёт. Считаем все такие команды, включая
+          # Команда определяется ТОЧНО: ^/(oc|opencode)( |\z) — после команды
+          # ровно пробел или абсолютный конец строки (\z; $ в Oniguruma мог бы
+          # сматчиться перед завершающим \n, что НЕ разделитель команды).
+          # Регистронезависимо (тело предваряется ascii_downcase): выражения
+          # GitHub Actions нечувствительны к регистру — /OC тоже запускает
+          # job, значит счётчик обязан его считать, иначе лимит обходится.
+          # Разделитель — ровно пробел (как startsWith('/oc ') в if job'а):
+          # /oc\t... job не запускает и счётчик не должен его считать.
+          # startswith("/oc") ловил бы и /octopus — ложный запуск/ложный счёт.
+          # Считаем все такие команды, включая
           # текущую (она уже опубликована на момент обработки события): даже
           # упавший или отменённый запуск оставил команду и поэтому увеличивает
           # счётчик.
@@ -102,7 +111,7 @@ jobs:
               gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100"
             } | jq -s \
               --arg owner "${OWNER_LOGIN}" \
-              '[.[][] | select((.user.type != "Bot") and (.user.login == $owner) and (.body | test("^/(oc|opencode)(\\s|$)")))] | length'
+              '[.[][] | select((.user.type != "Bot") and (.user.login == $owner) and (.body | ascii_downcase | test("^/(oc|opencode)( |\\z)")))] | length'
           )
 
           echo "Команд /oc на PR: ${CMD_COUNT} (лимит ${MAX_PR_RUNS})"
@@ -204,8 +213,13 @@ jobs:
           (github.event.pull_request != null || github.event.issue.pull_request != null)
         env:
           AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          # gh читает GH_TOKEN/GITHUB_TOKEN (AGENT_GITHUB_TOKEN gh не читает):
+          # для gh pr view нужен именно GITHUB_TOKEN, иначе шаг падает на
+          # авторизации и агент не запускается (отчёт infra вместо выполнения).
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           set -euo pipefail
           if [ -z "${HEAD_SHA}" ]; then
@@ -217,7 +231,11 @@ jobs:
             PR_BRANCH=$(printf '%s' "${PR_META}" | jq -r '.headRefName')
             HEAD_SHA=$(printf '%s' "${PR_META}" | jq -r '.headRefOid')
           else
-            PR_BRANCH=$(git branch --show-current)
+            # pull_request_review_comment: checkout проверяет refs/pull/<n>/merge
+            # в отсоединённом HEAD — git branch --show-current пустой, и
+            # refspec fetch/checkout упал бы. Имя ветки берём из head.ref
+            # события (pull_request.head.ref доступен в payload события).
+            PR_BRANCH="${PR_HEAD_REF}"
           fi
           echo "Переключаюсь на ветку PR '${PR_BRANCH}' (HEAD ${HEAD_SHA})."
           # Fetch/checkout под write-токеном (тот же, под которым checkout
@@ -351,29 +369,31 @@ jobs:
             exit 0
           fi
 
-          # Успех — не «причина остановки»: отчёт публикуется только
-          # при ошибках/отменах.
-          if [ "${JOB_CONCLUSION}" = "success" ]; then
-            exit 0
-          fi
-
-          # Классификация по outcome шага агента и conclusion job'а.
-          # timeout: шаг агента упёрся в timeout-minutes — outcome cancelled
-          # (continue-on-error на шаге делает job success, но outcome шага
-          # остаётся cancelled — классификация по нему корректна).
-          # agent_failed: упал именно шаг запуска OpenCode (outcome failure).
-          # infra: всё остальное (падение checkout/setup-node/CLI/лимит/
-          # checkout PR-ветки — агентский шаг при этом не выполнялся,
-          # outcome пустой/skipped).
-          REASON="infra"
-          DETAIL="Сбой инфраструктуры/шагов — проверь лог запуска."
-
+          # Классификация по приоритету: сначала outcome шага агента
+          # (timeout/agent_failed), потом conclusion job'а (infra).
+          # ВАЖНО: у шага агента continue-on-error: true — его падение или
+          # отмена по таймауту делают job success, поэтому проверка одного
+          # job.status никогда не классифицировала бы timeout/agent_failed и
+          # отчёт не публиковался бы (именно этот баг поймано ревью).
           if [ "${AGENT_OUTCOME}" = "cancelled" ]; then
+            # Agent step hit timeout-minutes — outcome cancelled
+            # (continue-on-error делает job success, но outcome шага
+            # остаётся cancelled — классификация по нему корректна).
             REASON="timeout"
             DETAIL="Запуск упёрся в таймаут (15 минут)."
           elif [ "${AGENT_OUTCOME}" = "failure" ]; then
+            # Упал именно шаг запуска OpenCode.
             REASON="agent_failed"
             DETAIL="Шаг запуска OpenCode завершился с ошибкой — проверь лог запуска."
+          elif [ "${JOB_CONCLUSION}" != "success" ]; then
+            # infra: сбой любого предшествующего шага (checkout, setup-node,
+            # CLI, лимит, checkout PR-ветки) — агентский шаг при этом не
+            # выполнялся (outcome пустой/skipped).
+            REASON="infra"
+            DETAIL="Сбой инфраструктуры/шагов — проверь лог запуска."
+          else
+            # Всё успешно — «причины остановки» нет, отчёт не публикуется.
+            exit 0
           fi
 
           # Для issue_comment на PR head.sha события недоступен — берём HEAD
