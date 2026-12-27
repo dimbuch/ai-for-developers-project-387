@@ -47,19 +47,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"question","resource":"*","effect":"deny"}]}'
           COMMENT_BODY: ${{ github.event.comment.body }}
+          REPO: ${{ github.repository }}
+          # Контекстные выражения: пустые значения не попадают в env
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
-          ISSUE_TITLE: ${{ github.event.issue.title }}
-          REPO: ${{ github.repository }}
         run: |
-          if [ -n "$PR_NUMBER" ]; then
+          if [ -n "${PR_NUMBER}" ]; then
             KIND="pull request"
-            NUMBER="$PR_NUMBER"
+            GH_CMD="pr"
+            NUMBER="${PR_NUMBER}"
             CONTEXT="Pull request #${NUMBER}: ${PR_TITLE}"
           else
             KIND="issue"
-            NUMBER="$ISSUE_NUMBER"
+            GH_CMD="issue"
+            NUMBER="${ISSUE_NUMBER}"
             CONTEXT="Issue #${NUMBER}: ${ISSUE_TITLE}"
           fi
 
@@ -79,10 +82,10 @@ jobs:
 
           ## Инструкции
 
-          1. Прочитай ${KIND} #${NUMBER} через gh ${KIND} view ${NUMBER}, чтобы понять полный контекст.
+          1. Прочитай ${KIND} #${NUMBER} через gh ${GH_CMD} view ${NUMBER}, чтобы понять полный контекст.
           2. Выполни запрос из комментария: ответь на вопрос, реализуй изменение, проведи ревью — что именно просит пользователь.
           3. Если запрос требует изменения кода: работай в текущей ветке, коммить по Conventional Commits (ссылка на тикет в заголовке), пушь и при необходимости обновляй ${KIND}.
-          4. По итогам добавь комментарий в ${KIND} #${NUMBER} через gh ${KIND} comment ${NUMBER} --body с кратким отчётом: что сделано, какие файлы изменены, ссылки на коммиты/PR, ответы на вопросы.
+          4. По итогам добавь комментарий в ${KIND} #${NUMBER} через gh ${GH_CMD} comment ${NUMBER} --body с кратким отчётом: что сделано, какие файлы изменены, ссылки на коммиты/PR, ответы на вопросы.
           5. Пиши по-русски. Не задавай вопросов — в CI интерактив недоступен, принимай разумные решения самостоятельно."
 
           opencode run \
