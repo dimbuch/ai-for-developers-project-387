@@ -42,7 +42,7 @@ mise run build      # сборка обоих пакетов
 ### Коммиты
 Conventional Commits: `feat:`, `fix:`, `docs:`, `style:`, `refactor:`, `test:`, `chore:`
 
-Каждый коммит ссылается на тикет в issue tracker'е (`dimbuch/ai-for-developers-project-386`): номер issue добавляется в заголовок через `(#<номер>)`, например `feat: бронирование слотов (#42)`.
+Каждый коммит ссылается на тикет в issue tracker'е (`dimbuch/ai-for-developers-project-387`): номер issue добавляется в заголовок через `(#<номер>)`, например `feat: бронирование слотов (#42)`.
 
 ### Ветки
 - `main` — стабильная версия
@@ -68,7 +68,7 @@ Conventional Commits: `feat:`, `fix:`, `docs:`, `style:`, `refactor:`, `test:`, 
 
 ### Issue tracker
 
-Issues tracked in GitHub Issues (`dimbuch/ai-for-developers-project-386`). See `docs/agents/issue-tracker.md`.
+Issues tracked in GitHub Issues (`dimbuch/ai-for-developers-project-387`). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
