@@ -15,9 +15,11 @@ mise run dev-frontend  # Frontend на :5173 (vite, проксирует /api �
 ```bash
 mise run check      # lint + typecheck + test (последовательно: backend → frontend)
 mise run lint       # только ESLint
-mise run typecheck  # только tsc --noEmit
-mise run test       # только vitest
+mise run typecheck  # только tsc --noEmit --strict
+mise run test       # только vitest (backend + frontend)
 mise run build      # сборка обоих пакетов
+mise run e2e        # E2E-тесты (Playwright): поднимает backend + frontend и гоняет браузерные сценарии
+mise run generate   # генерация OpenAPI и TypeScript SDK из TypeSpec-контракта (backend/spec → frontend/src/api)
 ```
 
 **Важно**: команды `mise run *` идут в порядке backend → frontend. CI (`.github/workflows/check.yml`) запускает на каждый push: install → `mise run check`.
@@ -62,7 +64,11 @@ Conventional Commits: `feat:`, `fix:`, `docs:`, `style:`, `refactor:`, `test:`, 
 - Проверка типов (`npx tsc --noEmit`) запускается с флагом `--strict`, чтобы исключить регрессию.
 
 ### CI
-Не удалять и не переименовывать `.github/workflows/hexlet-check.yml` — это автоматические тесты Хекслета. Файл `check.yml` отвечает за обычные проверки.
+Не удалять и не переименовывать `.github/workflows/hexlet-check.yml` — это автоматические тесты Хекслета. Файл `check.yml` отвечает за обычные проверки. Файл `opencode.yml` — запуск агента OpenCode по команде `/oc` / `/opencode` в комментариях к issue и PR.
+
+### Агент OpenCode
+
+Агент вызывается комментарием `/opencode <запрос>` или `/oc <запрос>` к issue или PR (только от владельца репозитория). Работает в GitHub Actions, модель — `opencode/deepseek-v4.1-flash-free`, таймаут — 15 минут. По итогам отвечает комментарием в тот же issue/PR через `gh`. More: README → «Агент OpenCode в GitHub Actions».
 
 ## Agent skills
 
