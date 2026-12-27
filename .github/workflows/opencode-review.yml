@@ -149,17 +149,20 @@ jobs:
           # - head opencode.json заменяется виртуальным OPENCODE_CONFIG_CONTENT
           #   из base-версии (content-слой перекрывает любой файловый конфиг,
           #   поэтому head-версия конфига становится неактуальной).
+          # Base-конфиг: читаем из git-объекта в temp-файл и минифицируем через
+          # jq на файле (stdin-пайп многострочного JSON с хвостовым \n не
+          # надёжен: jq падает с «parse error: Invalid numeric literal» —
+          # это и ломало запуск ревью на 683b6f3). Пустой/битый JSON → {}.
           BASE_CONFIG_CONTENT='{}'
           if git cat-file -e "${BASE_SHA}:opencode.json" 2>/dev/null; then
-            BASE_CONFIG_CONTENT=$(git show "${BASE_SHA}:opencode.json")
+            git show "${BASE_SHA}:opencode.json" > base-config.json
+            if jq -e . base-config.json >/dev/null 2>&1; then
+              BASE_CONFIG_CONTENT=$(jq -c . base-config.json)
+            else
+              echo "opencode.json из base не является корректным JSON — использую пустой конфиг."
+            fi
           else
             echo "opencode.json не найден в base — используется пустой конфиг."
-          fi
-          # Валидация: base-версия должна быть корректным JSON, иначе OPENCODE_CONFIG_CONTENT
-          # сломал бы запуск агента. Пустой/битый JSON → {}, запуск продолжается.
-          if ! printf '%s' "${BASE_CONFIG_CONTENT}" | jq -e . >/dev/null 2>&1; then
-            echo "opencode.json из base не является корректным JSON — использую пустой конфиг."
-            BASE_CONFIG_CONTENT='{}'
           fi
           # Уникальный heredoc-разделитель для GITHUB_OUTPUT: фиксированный
           # GH_EOF мог совпасть со строкой в теле PR/diff и оборвать value.
@@ -305,6 +308,9 @@ jobs:
           # файловые конфиги. Правила allowlist из промпта-конфига выше
           # дополняются правилами base-конфига (например external_directory
           # deny из opencode.json base-коммита).
+          # Base-политики уже минифицированы и валидны (см. Collect review
+          # context) — merge через jq не требуется, а jq на многострочном
+          # JSON через pipe ненадёжен (parse error на ubuntu-раннере).
           BASE_POLICY=$(printf '%s' "${BASE_CONFIG_CONTENT}" | jq -c '.permissions // []')
           MERGED_CONFIG=$(printf '%s' "${OPENCODE_CONFIG_CONTENT}" | jq -c --argjson base "${BASE_POLICY}" '.permissions += $base')
           export OPENCODE_CONFIG_CONTENT="${MERGED_CONFIG}"
