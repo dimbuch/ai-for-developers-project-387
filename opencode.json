@@ -3,18 +3,5 @@
     "permissions": [
         { "action": "external_directory", "resource": "*", "effect": "deny" },
         { "action": "external_directory", "resource": "~/.agents/skills/*", "effect": "allow" }
-    ],
-    "mcp": {
-        "servers": {
-            "render": {
-                "type": "remote",
-                "url": "https://mcp.render.com/mcp",
-                "enabled": true,
-                "oauth": false,
-                "headers": {
-                    "Authorization": "Bearer {file:C:/Users/dimbu/.config/opencode/RenderAPIKey.txt}"
-                }
-            }
-        }
-    }
+    ]
 }
