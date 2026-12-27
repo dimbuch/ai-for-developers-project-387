@@ -22,6 +22,8 @@ function BookingPage() {
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null)
   const [guestName, setGuestName] = useState<string>('')
   const [nameError, setNameError] = useState<string>('')
+  const [topic, setTopic] = useState<string>('')
+  const [topicError, setTopicError] = useState<string>('')
   const [bookingError, setBookingError] = useState<string>('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -115,6 +117,7 @@ function BookingPage() {
   const handleSelectSlot = (slot: Slot) => {
     setSelectedSlot(slot)
     setNameError('')
+    setTopicError('')
     setBookingError('')
     setCreatedBooking(null)
   }
@@ -125,6 +128,8 @@ function BookingPage() {
     setSelectedSlot(null)
     setGuestName('')
     setNameError('')
+    setTopic('')
+    setTopicError('')
     setBookingError('')
     loadSlots()
   }
@@ -160,7 +165,7 @@ function BookingPage() {
     }
   }
 
-  // Создание Бронирования: клиентская валидация имени (1–100 символов)
+  // Создание Бронирования: клиентская валидация имени (1–100 символов) и Темы разговора (до 200)
   const handleBooking = async (e: FormEvent) => {
     e.preventDefault()
 
@@ -170,9 +175,16 @@ function BookingPage() {
       return
     }
 
+    const trimmedTopic = topic.trim()
+    if (trimmedTopic.length > 200) {
+      setTopicError('Тема разговора должна быть не длиннее 200 символов')
+      return
+    }
+
     if (!selectedEventType || !selectedSlot) return
 
     setNameError('')
+    setTopicError('')
     setBookingError('')
     setSubmitting(true)
 
@@ -181,6 +193,7 @@ function BookingPage() {
         body: {
           eventTypeId: selectedEventType.id,
           guestName: trimmedName,
+          ...(trimmedTopic.length > 0 ? { topic: trimmedTopic } : {}),
           startsAt: selectedSlot.start,
         },
       })
@@ -190,6 +203,7 @@ function BookingPage() {
         setCreatedBooking(response.data)
         setSelectedSlot(null)
         setGuestName('')
+        setTopic('')
       } else if (response.error?.code === 'slot-conflict') {
         // Слот только что заняли: просим выбрать другой
         setBookingError('Этот слот только что заняли. Пожалуйста, выберите другой слот.')
@@ -223,6 +237,11 @@ function BookingPage() {
           <p className="booking-success-event">
             {createdBooking.eventTypeName} — {formatSlotTime(createdBooking.startsAt)}–{formatSlotTime(createdBooking.endsAt)}
           </p>
+          {createdBooking.topic && (
+            <p className="booking-success-topic" data-testid="booking-success-topic">
+              Тема разговора: {createdBooking.topic}
+            </p>
+          )}
           <div className="booking-success-token">
             <p className="booking-success-token-label">Токен отмены (сохраните его, он нужен для отмены записи):</p>
             <code className="booking-success-token-value" data-testid="cancel-token">
@@ -328,6 +347,18 @@ function BookingPage() {
                     required
                   />
                   {nameError && <p className="booking-form-error" role="alert">{nameError}</p>}
+                </div>
+
+                <div className="booking-form-field">
+                  <label htmlFor="booking-topic">Тема разговора</label>
+                  <input
+                    id="booking-topic"
+                    type="text"
+                    value={topic}
+                    onChange={(e) => setTopic(e.target.value)}
+                    placeholder="Необязательно"
+                  />
+                  {topicError && <p className="booking-form-error" role="alert">{topicError}</p>}
                 </div>
 
                 <div className="booking-form-actions">

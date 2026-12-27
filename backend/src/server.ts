@@ -13,7 +13,7 @@ import {
 import { getBookingsByEventType, getActiveBookings, addBooking, getAllBookings, getBookingById, getBookingByCancelToken, updateBooking } from './repositories/bookings.js'
 import { generateSlots } from './domain/slots.js'
 import { filterAvailableSlots } from './domain/filter-slots.js'
-import { isValidBookingWindow, isValidDuration, isValidGuestName, isValidUUID } from './domain/validation.js'
+import { isValidBookingWindow, isValidDuration, isValidGuestName, isValidUUID, parseBookingTopic } from './domain/validation.js'
 import { DEFAULT_WORKING_HOURS, BOOKING_WINDOW_DAYS } from './domain/types.js'
 import type { Booking, DurationMinutes } from './domain/types.js'
 
@@ -98,6 +98,7 @@ function workingHoursForDay(date: Date): { start: Date; end: Date } {
 type BookingBody = {
   eventTypeId?: unknown
   guestName?: unknown
+  topic?: unknown
   startsAt?: unknown
 }
 
@@ -252,7 +253,7 @@ fastify.get<{ Querystring: { eventTypeId?: string; date?: string } }>('/api/slot
 
 // POST /api/bookings — создание Бронирования Гостем, 201 + Токен отмены
 fastify.post<{ Body: BookingBody }>('/api/bookings', async (request, reply) => {
-  const { eventTypeId, guestName, startsAt } = request.body ?? {}
+  const { eventTypeId, guestName, topic, startsAt } = request.body ?? {}
 
   if (typeof eventTypeId !== 'string' || eventTypeId.trim() === '') {
     return reply.code(400).send({
@@ -275,6 +276,15 @@ fastify.post<{ Body: BookingBody }>('/api/bookings', async (request, reply) => {
       message: 'Имя гостя должно быть строкой от 1 до 100 символов',
     })
   }
+
+  const topicResult = parseBookingTopic(topic)
+  if (!topicResult.valid) {
+    return reply.code(400).send({
+      code: 'validation-error',
+      message: 'Тема разговора должна быть строкой не длиннее 200 символов',
+    })
+  }
+  const normalizedTopic = topicResult.topic
 
   if (typeof startsAt !== 'string' || startsAt.trim() === '') {
     return reply.code(400).send({
@@ -332,6 +342,7 @@ fastify.post<{ Body: BookingBody }>('/api/bookings', async (request, reply) => {
     id: randomUUID(),
     eventTypeId: eventType.id,
     guestName: guestName.trim(),
+    ...(normalizedTopic !== undefined ? { topic: normalizedTopic } : {}),
     startsAt: startsDate,
     endsAt: new Date(startsTime + eventType.durationMinutes * 60 * 1000),
     cancelToken: randomUUID(),
@@ -346,6 +357,7 @@ fastify.post<{ Body: BookingBody }>('/api/bookings', async (request, reply) => {
     eventTypeId: booking.eventTypeId,
     eventTypeName: eventType.name,
     guestName: booking.guestName,
+    ...(booking.topic !== undefined ? { topic: booking.topic } : {}),
     startsAt: booking.startsAt.toISOString(),
     endsAt: booking.endsAt.toISOString(),
     cancelToken: booking.cancelToken,
@@ -394,6 +406,7 @@ fastify.get<{ Querystring: { eventTypeId?: string; from?: string } }>('/api/book
     eventTypeId: b.eventTypeId,
     eventTypeName: getEventTypeById(b.eventTypeId)?.name ?? '',
     guestName: b.guestName,
+    ...(b.topic !== undefined ? { topic: b.topic } : {}),
     startsAt: b.startsAt.toISOString(),
     endsAt: b.endsAt.toISOString(),
     cancelled: b.cancelled,
