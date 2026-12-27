@@ -182,13 +182,26 @@ jobs:
           # зависнуть навсегда при зависших check-runs.
           # ВАЖНО: gh api --jq выводит JSONL (каждая строка — отдельный объект),
           # поэтому для разбора в jq нужен --slurp (собирает строки в массив).
+          #
+          # Гонка с check.yml: check-runs на head.sha создаются asynchronously
+          # после push. Пока их нет, all() на пустом массиве вернёт true и цикл
+          # завершится сразу, не дождавшись реального прогона. Кроме того, на
+          # одном head.sha могут сосуществовать check-runs от push-события (e2e
+          # там skipped) и от PR-события (e2e completed). Поэтому условие —
+          # НЕ all() по всем записям (иначе skip-запись от push вечное false),
+          # а существование корректной записи каждого check/e2e:
+          #   - есть ли завершённый check с conclusion != skipped;
+          #   - есть ли завершённый e2e с conclusion != skipped.
+          # Пустой список, только push-прогон и in_progress дадут false → ждём.
           WAIT_SECS=0
           WAIT_MAX=300
           while true; do
             gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" \
               --jq '.check_runs[] | {name, status, conclusion}' > ci-checks.jsonl
-            DONE=$(jq -s 'map(select(.name == "check" or .name == "e2e"))
-                      | all(.status != "in_progress" and .status != "queued" and .status != "waiting")' ci-checks.jsonl)
+            DONE=$(jq -s '
+              (map(select(.name == "check" and .status == "completed" and .conclusion != "skipped")) | length > 0)
+              and (map(select(.name == "e2e" and .status == "completed" and .conclusion != "skipped")) | length > 0)
+            ' ci-checks.jsonl)
             if [ "${DONE}" = "true" ]; then
               break
             fi
@@ -309,10 +322,14 @@ jobs:
             "$(cat review-prompt.txt)" | tee review-output.txt
 
           # Текст ревью в output для отдельного job публикации.
+          # Разделитель — уникальный (uuidgen), как и в шаге context: фиксированный
+          # GH_EOF/GHadelimiter_review мог совпасть со строкой в выводе агента
+          # и оборвать value.
+          REVIEW_DELIM="ghadelimiter_$(uuidgen)"
           {
-            echo "review_body<<ghadelimiter_review"
+            echo "review_body<<${REVIEW_DELIM}"
             cat review-output.txt
-            echo "ghadelimiter_review"
+            echo "${REVIEW_DELIM}"
           } >> "$GITHUB_OUTPUT"
 
   # Job публикации: единственное место с pull-requests: write. Запускается
