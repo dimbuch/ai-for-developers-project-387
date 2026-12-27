@@ -171,26 +171,26 @@ jobs:
           # последовательных seq вместо 3.
           CURRENT_ID=${{ github.event.comment.id }}
 
-          # Каждый gh api --paginate выводит свою JSON-страницу; склеиваем их
-          # в один JSONL через jq -s (каждая страница — отдельный элемент
-          # массива), потом [.[][]] разворачивает массив массивов в плоский
-          # список комментариев.
+          # Собираем комментарии из двух эндпоинтов (issues и pulls) в один
+          # плоский массив. gh api --paginate с --jq '[.[]]' выводит каждый
+          # комментарий на отдельной строке (JSONL), что упрощает slurp.
+          # --jq '[.[]]' извлекает элементы массива каждой страницы.
           LIMIT_JSON=$(
             {
-              gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100" | jq -c '.'
-              gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100" | jq -c '.'
-            } | jq -sc \
+              gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100" --jq '.[]'
+              gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments?per_page=100" --jq '.[]'
+            } | jq -s \
               --arg owner "${OWNER_LOGIN}" \
               --argjson current_id "${CURRENT_ID}" \
               '
                 # Команды владельца
-                [.[][] | select((.user.type != "Bot") and (.user.login == $owner) and (.body | ascii_downcase | test("\\A/(oc|opencode)( |\\z)")))]
+                [.[] | select((.user.type != "Bot") and (.user.login == $owner) and (.body | ascii_downcase | test("\\A/(oc|opencode)( |\\z)")))]
                 | sort_by(.created_at, .id) as $cmds
                 | ($cmds | to_entries | map(select(.value.id == $current_id))) as $found
                 | ($cmds | length) as $cmd_count
                 | ($found | if length == 0 then -1 else .[0].key + 1 end) as $cmd_seq
                 # Ответы/отчёты бота OpenCode (заголовки ответов и остановок)
-                | ([.[][] | select((.user.type == "Bot") and (.body | test("^\\*\\*OpenCode:|^\\*\\*\\[limit_exhausted\\]|^\\*\\*\\[fork_pr\\]")))] | length) as $bot_reports
+                | ([.[] | select((.user.type == "Bot") and (.body | test("^\\*\\*OpenCode:|^\\*\\*\\[limit_exhausted\\]|^\\*\\*\\[fork_pr\\]")))] | length) as $bot_reports
                 # Эффективный seq: максимум из seq команды и числа bot-отчётов + 1
                 | {seq: ([$cmd_seq, ($bot_reports + 1)] | max), total: $cmd_count, bot_reports: $bot_reports}
               '
