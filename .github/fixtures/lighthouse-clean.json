@@ -1,0 +1,227 @@
+{
+  "lighthouseVersion": "13.9.1",
+  "requestedUrl": "https://example.com/training-clean-report",
+  "mainDocumentUrl": "https://example.com/training-clean-report",
+  "finalDisplayedUrl": "https://example.com/training-clean-report",
+  "finalUrl": "https://example.com/training-clean-report",
+  "fetchTime": "2026-12-28T00:40:00.000Z",
+  "gatherMode": "navigation",
+  "runWarnings": [],
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+  "environment": {
+    "networkUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36",
+    "hostUserAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+    "benchmarkIndex": 2500
+  },
+  "configSettings": {
+    "output": ["json"],
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "screenEmulation": {
+      "mobile": true,
+      "width": 412,
+      "height": 823,
+      "deviceScaleFactor": 1.75,
+      "disabled": false
+    }
+  },
+  "audits": {
+    "first-contentful-paint": {
+      "id": "first-contentful-paint",
+      "title": "First Contentful Paint",
+      "description": "First Contentful Paint marks the time at which the first text or image is painted. [Learn how to improve the first contentful paint timing](https://web.dev/first-contentful-paint/).",
+      "score": 1,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 850,
+      "numericUnit": "millisecond",
+      "displayValue": "0.9 s"
+    },
+    "largest-contentful-paint": {
+      "id": "largest-contentful-paint",
+      "title": "Largest Contentful Paint",
+      "description": "Largest Contentful Paint marks the time at which the largest text or image is painted. [Learn more about the largest contentful paint metric](https://web.dev/largest-contentful-paint/).",
+      "score": 1,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 1200,
+      "numericUnit": "millisecond",
+      "displayValue": "1.2 s"
+    },
+    "speed-index": {
+      "id": "speed-index",
+      "title": "Speed Index",
+      "description": "Speed Index shows how quickly the contents of a page are visibly populated. [Learn more about the Speed Index metric](https://web.dev/speed-index/).",
+      "score": 1,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 1400,
+      "numericUnit": "millisecond",
+      "displayValue": "1.4 s"
+    },
+    "total-blocking-time": {
+      "id": "total-blocking-time",
+      "title": "Total Blocking Time",
+      "description": "Sum of all time periods between FCP and Time to Interactive, when task length exceeded 50ms, expressed in milliseconds. [Learn how to reduce the Total Blocking Time](https://web.dev/tbt/).",
+      "score": 1,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 0,
+      "numericUnit": "millisecond",
+      "displayValue": "0 ms"
+    },
+    "cumulative-layout-shift": {
+      "id": "cumulative-layout-shift",
+      "title": "Cumulative Layout Shift",
+      "description": "Cumulative Layout Shift measures the movement of visible elements within the viewport. [Learn how to improve your CLS score](https://web.dev/cls/).",
+      "score": 1,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 0,
+      "numericUnit": "unitless",
+      "displayValue": "0"
+    },
+    "interactive": {
+      "id": "interactive",
+      "title": "Time to Interactive",
+      "description": "Time to Interactive is the amount of time it takes for the page to become fully interactive. [Learn more about the Time to Interactive metric](https://web.dev/interactive/).",
+      "score": 1,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 1500,
+      "numericUnit": "millisecond",
+      "displayValue": "1.5 s"
+    },
+    "color-contrast": {
+      "id": "color-contrast",
+      "title": "Background and foreground colors have a sufficient contrast ratio",
+      "description": "Low-contrast text is difficult or impossible for many users to read. [Learn how to provide sufficient color contrast](https://web.dev/color-contrast/).",
+      "score": 1,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "image-alt": {
+      "id": "image-alt",
+      "title": "Image elements have [alt] attributes",
+      "description": "Informative elements should aim for short, descriptive alternate text. Decorative elements can be ignored with an empty alt attribute. [Learn more about the [alt] attribute](https://web.dev/image-alt/).",
+      "score": 1,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "document-title": {
+      "id": "document-title",
+      "title": "Document has a <title> element",
+      "description": "Titles aren't used in keyboard navigation, but they are used by screen readers, search engines, and when the page is added to bookmarks as a reference label. [Learn more about the document title](https://web.dev/document-title/).",
+      "score": 1,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "meta-description": {
+      "id": "meta-description",
+      "title": "Document has a meta description",
+      "description": "Meta descriptions may be included in search results to concisely summarize page content. [Learn more about the meta description](https://web.dev/meta-description/).",
+      "score": 1,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "http-status-code": {
+      "id": "http-status-code",
+      "title": "Page has successful HTTP status code",
+      "description": "Pages with unsuccessful HTTP status codes may not be indexed properly. [Learn more about HTTP status codes](https://web.dev/http-status-code/).",
+      "score": 1,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "is-crawlable": {
+      "id": "is-crawlable",
+      "title": "Page isn’t blocked from indexing",
+      "description": "Search engines are unable to include your pages in search results if they don't have permission to crawl them. [Learn more about crawler directives](https://web.dev/is-crawlable/).",
+      "score": 1,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "uses-long-cache-ttl": {
+      "id": "uses-long-cache-ttl",
+      "title": "Uses efficient cache policy on static assets",
+      "description": "A long cache lifetime can speed up repeat visits to your page. [Learn how to use efficient cache lifetimes](https://web.dev/uses-long-cache-ttl/).",
+      "score": 1,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 0,
+      "numericUnit": "millisecond",
+      "displayValue": "0 resources found"
+    },
+    "unsized-images": {
+      "id": "unsized-images",
+      "title": "Image elements have explicit width and height",
+      "description": "Set an explicit width and height on image elements to reduce layout shifts and improve CLS. [Learn how to set an explicit width and height](https://web.dev/unsized-images/).",
+      "score": 1,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    },
+    "deprecations": {
+      "id": "deprecations",
+      "title": "Avoids deprecated APIs",
+      "description": "Deprecated APIs will eventually be removed from the browser. [Learn more about deprecated APIs](https://web.dev/deprecations/).",
+      "score": 1,
+      "scoreDisplayMode": "binary",
+      "numericValue": 0,
+      "numericUnit": "millisecond"
+    }
+  },
+  "categories": {
+    "performance": {
+      "id": "performance",
+      "title": "Performance",
+      "supportedModes": ["navigation", "timespan", "snapshot"],
+      "auditRefs": [
+        { "id": "first-contentful-paint", "weight": 10, "group": "metrics", "acronym": "FCP" },
+        { "id": "largest-contentful-paint", "weight": 25, "group": "metrics", "acronym": "LCP" },
+        { "id": "total-blocking-time", "weight": 30, "group": "metrics", "acronym": "TBT" },
+        { "id": "cumulative-layout-shift", "weight": 25, "group": "metrics", "acronym": "CLS" },
+        { "id": "speed-index", "weight": 10, "group": "metrics", "acronym": "SI" }
+      ],
+      "score": 1
+    },
+    "accessibility": {
+      "id": "accessibility",
+      "title": "Accessibility",
+      "description": "These checks highlight opportunities to [improve the accessibility of your web app](https://web.dev/accessibility/).",
+      "supportedModes": ["navigation", "snapshot"],
+      "auditRefs": [
+        { "id": "color-contrast", "weight": 10, "group": "a11y-color-contrast" },
+        { "id": "image-alt", "weight": 10, "group": "a11y-names-and-labels" },
+        { "id": "unsized-images", "weight": 0, "group": "a11y-best-practices" }
+      ],
+      "score": 1
+    },
+    "best-practices": {
+      "id": "best-practices",
+      "title": "Best Practices",
+      "supportedModes": ["navigation", "timespan", "snapshot"],
+      "auditRefs": [
+        { "id": "is-crawlable", "weight": 0, "group": "best-practices-seo-crawl" },
+        { "id": "deprecations", "weight": 0, "group": "best-practices-general" },
+        { "id": "uses-long-cache-ttl", "weight": 0, "group": "best-practices-general" }
+      ],
+      "score": 1
+    },
+    "seo": {
+      "id": "seo",
+      "title": "SEO",
+      "description": "These checks ensure that your page is following basic search engine optimization advice.",
+      "supportedModes": ["navigation", "snapshot"],
+      "auditRefs": [
+        { "id": "meta-description", "weight": 10, "group": "seo-content" },
+        { "id": "document-title", "weight": 10, "group": "seo-content" },
+        { "id": "is-crawlable", "weight": 10, "group": "seo-crawl" },
+        { "id": "http-status-code", "weight": 0, "group": "seo-crawl" }
+      ],
+      "score": 1
+    }
+  },
+  "timing": {
+    "total": 3200
+  },
+  "i18n": { "rendererFormattedStrings": {} }
+}
