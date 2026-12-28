@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/dimbuch/ai-for-developers-project-387/compare/calendar-frontend-v1.1.0...calendar-frontend-v1.2.0) (2026-12-28)
+
+
+### Features
+
+* тема разговора при записи на звонок ([#5](https://github.com/dimbuch/ai-for-developers-project-387/issues/5)) ([#10](https://github.com/dimbuch/ai-for-developers-project-387/issues/10)) ([8438584](https://github.com/dimbuch/ai-for-developers-project-387/commit/8438584ed8eb1b0bc3fa0fa0e9cf18f53956b975))
+
 ## [1.1.0](https://github.com/dimbuch/ai-for-developers-project-387/compare/calendar-frontend-v1.0.0...calendar-frontend-v1.1.0) (2026-12-26)
 
 
