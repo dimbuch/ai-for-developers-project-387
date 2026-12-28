@@ -132,7 +132,7 @@ job-level таймаут отменял бы job целиком, и шаг от�
 
 ### Агент OpenCode
 
-Агент вызывается комментарием `/opencode <запрос>` или `/oc <запрос>` к issue или PR (только от владельца репозитория). Работает в GitHub Actions, модель — `opencode/deepseek-v4.1-flash-free`, таймаут — 15 минут. По итогам отвечает комментарием в тот же issue/PR через `gh`. More: README → «Агент OpenCode в GitHub Actions».
+Агент вызывается комментарием `/opencode <запрос>` или `/oc <запрос>` к issue или PR (только от владельца репозитория). Работает в GitHub Actions, модель — `opencode/deepseek-v4.1-flash`, таймаут — 15 минут. По итогам отвечает комментарием в тот же issue/PR через `gh`. More: README → «Агент OpenCode в GitHub Actions».
 
 ### Авторевью PR
 

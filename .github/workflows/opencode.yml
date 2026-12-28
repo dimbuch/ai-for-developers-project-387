@@ -417,7 +417,7 @@ jobs:
             --standalone \
             --auto \
             --archived \
-            --model opencode/deepseek-v4.1-flash-free \
+            --model opencode/deepseek-v4.1-flash \
             "$PROMPT"
 
       # ─── Классификация причин остановки/ошибки (отчёт для PR) ───────────────

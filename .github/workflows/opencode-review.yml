@@ -391,7 +391,7 @@ jobs:
             --standalone \
             --auto \
             --archived \
-            --model opencode/deepseek-v4.1-flash-free \
+            --model opencode/deepseek-v4.1-flash \
             < review-prompt.txt | tee review-output.txt
 
           # Текст ревью в output для отдельного job публикации.
